@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="为什么全 App 必须共享单例 OkHttpClient（连接池 / 线程池 / 缓存复用）？拆解 Request / ResponseBody 不可变与流式契约、execute() vs enqueue()、生产级 EventListener 全链路指标采集与 Retrofit 协作边界。" />
+  <title>模块一：OkHttp 4.x 核心架构、工程规范与 EventListener 埋点 · OkHttp 4.x 源码与性能手册</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+</head>
+<body data-base="..">
+  <div id="reading-progress" aria-hidden="true"></div>
+
+  <header class="top-header">
+    <div class="header-left">
+      <button id="menu-btn" class="menu-btn" aria-label="打开目录">☰</button>
+      <a class="brand" href="../index.html">
+        <span>OkHttp 4.x 源码与性能手册</span>
+        <span class="brand-badge">4.12.x 专家版</span>
+      </a>
+      <nav class="header-nav" aria-label="模块导航">
+        <a href="../index.html" class="">首页总览</a>
+        <a href="../pages/01-basics-client.html" class="active">01 架构与规范</a>
+        <a href="../pages/02-dispatcher-interceptors.html" class="">02 调度与拦截器</a>
+        <a href="../pages/03-connection-pool-http2.html" class="">03 连接池与 H2</a>
+        <a href="../pages/04-cache-strategy.html" class="">04 缓存状态机</a>
+        <a href="../pages/05-okio-tls-security.html" class="">05 Okio 与安全</a>
+        <a href="../pages/06-perf-pitfalls.html" class="">06 调优与排障</a>
+      </nav>
+    </div>
+    <div class="header-right">
+      <button id="search-trigger" class="search-trigger" type="button" aria-label="全站搜索">
+        <span>🔍 <span class="search-text">全站搜索源码 / 踩坑...</span></span>
+        <span class="search-kbd">⌘K</span>
+      </button>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换主题">🌙 暗黑</button>
+    </div>
+  </header>
+
+  <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+  <div class="layout" id="top">
+    <aside id="sidebar" class="sidebar" aria-label="模块与本页目录">
+      <div class="sidebar-section-title">
+        <span>全书模块切换</span>
+        <span>6 篇</span>
+      </div>
+      <ul class="module-nav-list">
+        <li><a class="module-nav-link" href="../index.html"><span class="mod-num">🏠</span><span>返回手册首页总览</span></a></li>
+        <li><a class="module-nav-link current" href="./01-basics-client.html"><span class="mod-num">01</span><span>架构与规范</span></a></li>
+        <li><a class="module-nav-link " href="./02-dispatcher-interceptors.html"><span class="mod-num">02</span><span>调度与拦截器</span></a></li>
+        <li><a class="module-nav-link " href="./03-connection-pool-http2.html"><span class="mod-num">03</span><span>连接池与 H2</span></a></li>
+        <li><a class="module-nav-link " href="./04-cache-strategy.html"><span class="mod-num">04</span><span>缓存状态机</span></a></li>
+        <li><a class="module-nav-link " href="./05-okio-tls-security.html"><span class="mod-num">05</span><span>Okio 与安全</span></a></li>
+        <li><a class="module-nav-link " href="./06-perf-pitfalls.html"><span class="mod-num">06</span><span>调优与排障</span></a></li>
+      </ul>
+      <div class="sidebar-section-title">
+        <span>本页大纲</span>
+        <span>模块 01</span>
+      </div>
+      <ul class="toc-list">
+        <li><a class="toc-link level-h2" href="#sec-1-1">1.1 OkHttp 4.x 全景架构与 Retrofit 协作边界</a></li>
+        <li><a class="toc-link level-h2" href="#sec-1-2">1.2 为什么全 App 必须共享单例 OkHttpClient？</a></li>
+        <li><a class="toc-link level-h3" href="#sec-1-2-cost">重复创建 OkHttpClient 的三大灾难后果</a></li>
+        <li><a class="toc-link level-h3" href="#sec-1-2-newbuilder">正确派生差异化配置：baseClient.newBuilder() 浅拷贝共享池</a></li>
+        <li><a class="toc-link level-h2" href="#sec-1-3">1.3 Request / ResponseBody 不可变与流式契约</a></li>
+        <li><a class="toc-link level-h3" href="#sec-1-3-body-contract">ResponseBody 消费铁律与内存安全</a></li>
+        <li><a class="toc-link level-h3" href="#sec-1-3-sync-async">同步 execute() vs 异步 enqueue() 与协程取消</a></li>
+        <li><a class="toc-link level-h2" href="#sec-1-4">1.4 生产级 EventListener 全链路耗时埋点实战</a></li>
+        <li><a class="toc-link level-h3" href="#sec-1-4-timeline">全链路 6 大黄金指标公式</a></li>
+      </ul>
+    </aside>
+
+    <main class="main-content">
+      <div class="content-container">
+        <div class="breadcrumb">
+          <a href="../index.html">🏠 首页总览</a>
+          <span>/</span>
+          <span>模块 01 · 架构与规范</span>
+        </div>
+
+        <section class="hero module-hero">
+          <div class="hero-tags">
+            <span class="hero-tag">PART 01 · 工程基石 (~20%)</span>
+            <span class="hero-tag">OkHttp 4.12.x 源码基准</span><span class="hero-tag">Kotlin 工程实战</span>
+          </div>
+          <h1>模块一：OkHttp 4.x 核心架构、工程规范与 EventListener 埋点</h1>
+          <p class="hero-desc">为什么全 App 必须共享单例 OkHttpClient（连接池 / 线程池 / 缓存复用）？拆解 Request / ResponseBody 不可变与流式契约、execute() vs enqueue()、生产级 EventListener 全链路指标采集与 Retrofit 协作边界。</p>
+        </section>
+
+<section class="doc-section" id="sec-1-1">
+  <h2>1.1 OkHttp 4.x 全景架构与 Retrofit 协作边界</h2>
+  <p>OkHttp 4.x 是 Square 使用 <strong>纯 Kotlin 重写</strong>（保持对 Java 100% 二进制兼容）的现代 HTTP 客户端内核。在 Android 生产工程中，95% 以上的网络栈采用 <strong>Retrofit + OkHttp + Okio</strong> 三层分层模型。清晰划清三者职责边界，是设计高可用网络基建的第一步：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>架构层级</th>
+          <th>核心职责</th>
+          <th>关键组件</th>
+          <th>不应越界做的事</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Retrofit 2.x</strong><br>（业务契约层）</td>
+          <td>通过动态代理（<code>Proxy.newProxyInstance</code>）将接口注解解析为 <code>RequestFactory</code>，完成序列化（Gson/Moshi/Protobuf）与协程/RxJava 适配（<code>CallAdapter</code>）。</td>
+          <td><code>ServiceMethod</code>、<code>Converter.Factory</code>、<code>CallAdapter.Factory</code></td>
+          <td>不管理 TCP Socket、不处理连接池、不实现 HTTP/2 帧分片与 RFC 缓存协议。</td>
+        </tr>
+        <tr>
+          <td><strong>OkHttp 4.12.x</strong><br>（协议传输层）</td>
+          <td>负责请求调度、拦截器责任链、DNS/路由容灾、HTTP/1.1 &amp; HTTP/2 连接复用、TLS 握手、Gzip 透明解压、RFC 7234 磁盘缓存与重试重定向。</td>
+          <td><code>OkHttpClient</code>、<code>Dispatcher</code>、<code>RealCall</code>、<code>RealConnectionPool</code>、<code>Cache</code></td>
+          <td>不关心业务 JSON Schema、不解析业务错误码（如 <code>code == 10001</code> 应由业务层或统一拦截器处理）。</td>
+        </tr>
+        <tr>
+          <td><strong>Okio 3.x</strong><br>（底层 IO 引擎）</td>
+          <td>取代 JDK 繁重的 <code>InputStream/OutputStream</code> 拷贝链路，以 8KB <code>Segment</code> 双向链表 + <code>SegmentPool</code> 池化实现零拷贝读写与 <code>AsyncTimeout</code> 看门狗。</td>
+          <td><code>Buffer</code>、<code>BufferedSource</code>、<code>BufferedSink</code>、<code>Segment</code>、<code>AsyncTimeout</code></td>
+          <td>不感知 HTTP 语义，纯粹提供高性能字节流与超时控制原语。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="diagram-card">
+    <svg viewBox="0 0 920 430" width="920" height="430" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OkHttp 4.x 与 Retrofit 协作边界及全景核心架构图">
+      <defs>
+        <marker id="arr-sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+        </marker>
+        <marker id="arr-emerald" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+        </marker>
+        <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="920" height="430" rx="14" fill="#0f172a"/>
+      <text x="460" y="30" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700" font-family="system-ui, sans-serif">OkHttp 4.12.x + Retrofit + Okio 全景分层架构与共享资源模型</text>
+
+      <!-- Layer 1: Business & Retrofit -->
+      <rect x="24" y="48" width="872" height="72" rx="10" fill="#1e293b" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="42" y="70" fill="#38bdf8" font-size="12" font-weight="700">LAYER 1 · 业务调用与 Retrofit 契约层</text>
+      <rect x="42" y="80" width="210" height="30" rx="6" fill="#0f172a" stroke="#475569"/>
+      <text x="147" y="100" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-family="monospace">suspend fun fetchUser()</text>
+      <rect x="280" y="80" width="270" height="30" rx="6" fill="#0f172a" stroke="#475569"/>
+      <text x="415" y="100" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-family="monospace">Retrofit Proxy + Converter + CallAdapter</text>
+      <rect x="578" y="80" width="298" height="30" rx="6" fill="#0f172a" stroke="#38bdf8"/>
+      <text x="727" y="100" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-family="monospace">callFactory.newCall(Request) → RealCall</text>
+      <line x1="252" y1="95" x2="278" y2="95" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr-sky)"/>
+      <line x1="550" y1="95" x2="576" y2="95" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr-sky)"/>
+
+      <!-- Arrow down -->
+      <line x1="460" y1="120" x2="460" y2="142" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr-sky)"/>
+
+      <!-- Layer 2: Singleton OkHttpClient -->
+      <rect x="24" y="144" width="872" height="178" rx="10" fill="#172033" stroke="#8b5cf6" stroke-width="1.6"/>
+      <text x="42" y="166" fill="#c4b5fd" font-size="12" font-weight="700">LAYER 2 · 全局单例 OkHttpClient（派生实例通过 newBuilder() 共享核心池）</text>
+
+      <!-- Left: Shared Core Resources -->
+      <rect x="42" y="178" width="256" height="130" rx="8" fill="#0f172a" stroke="#6366f1" stroke-width="1.2"/>
+      <text x="170" y="198" text-anchor="middle" fill="#a5b4fc" font-size="11.5" font-weight="700">全局共享底层资源（严禁重复 new）</text>
+      <rect x="56" y="208" width="228" height="24" rx="5" fill="#1e293b"/>
+      <text x="170" y="224" text-anchor="middle" fill="#e2e8f0" font-size="11" font-family="monospace">Dispatcher (Executor + 3 Queues)</text>
+      <rect x="56" y="239" width="228" height="24" rx="5" fill="#1e293b"/>
+      <text x="170" y="255" text-anchor="middle" fill="#34d399" font-size="11" font-family="monospace">RealConnectionPool (5 idle / 5m)</text>
+      <rect x="56" y="270" width="228" height="24" rx="5" fill="#1e293b"/>
+      <text x="170" y="286" text-anchor="middle" fill="#fbbf24" font-size="11" font-family="monospace">Cache (DiskLruCache) + Dns</text>
+
+      <!-- Center: RealCall & Interceptor Chain -->
+      <rect x="316" y="178" width="350" height="130" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2"/>
+      <text x="491" y="198" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="700">RealCall.getResponseWithInterceptorChain()</text>
+      <rect x="330" y="208" width="322" height="22" rx="4" fill="#1e3a5f"/>
+      <text x="491" y="223" text-anchor="middle" fill="#e0f2fe" font-size="10.5" font-family="monospace">Application Interceptors (日志 / 公共头 / 加签)</text>
+      <rect x="330" y="236" width="322" height="28" rx="4" fill="#312e81"/>
+      <text x="491" y="254" text-anchor="middle" fill="#e0e7ff" font-size="10.5" font-family="monospace">Retry → Bridge → Cache → Connect → CallServer</text>
+      <rect x="330" y="270" width="322" height="24" rx="4" fill="#064e3b"/>
+      <text x="491" y="286" text-anchor="middle" fill="#a7f3d0" font-size="10.5" font-family="monospace">Network Interceptors (真实线上包 / 304 / 进度)</text>
+
+      <!-- Right: EventListener Observability -->
+      <rect x="684" y="178" width="194" height="130" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.2"/>
+      <text x="781" y="198" text-anchor="middle" fill="#fcd34d" font-size="11.5" font-weight="700">EventListener 观测探针</text>
+      <text x="698" y="220" fill="#cbd5e1" font-size="10.5" font-family="monospace">• callStart / dnsStart..End</text>
+      <text x="698" y="238" fill="#cbd5e1" font-size="10.5" font-family="monospace">• connectStart (TCP)</text>
+      <text x="698" y="256" fill="#cbd5e1" font-size="10.5" font-family="monospace">• secureConnect (TLS)</text>
+      <text x="698" y="274" fill="#cbd5e1" font-size="10.5" font-family="monospace">• responseHeaders (TTFB)</text>
+      <text x="698" y="292" fill="#cbd5e1" font-size="10.5" font-family="monospace">• responseBody / callEnd</text>
+
+      <line x1="298" y1="243" x2="314" y2="243" stroke="#34d399" stroke-width="1.6" marker-end="url(#arr-emerald)"/>
+      <line x1="666" y1="243" x2="682" y2="243" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-amber)"/>
+
+      <!-- Arrow down -->
+      <line x1="460" y1="322" x2="460" y2="344" stroke="#34d399" stroke-width="2" marker-end="url(#arr-emerald)"/>
+
+      <!-- Layer 3: Okio & Transport -->
+      <rect x="24" y="346" width="872" height="66" rx="10" fill="#064e3b" fill-opacity="0.38" stroke="#10b981" stroke-width="1.4"/>
+      <text x="42" y="368" fill="#34d399" font-size="12" font-weight="700">LAYER 3 · Okio 3.x 零拷贝 IO 与内核传输层</text>
+      <rect x="42" y="376" width="262" height="26" rx="5" fill="#0f172a" stroke="#10b981"/>
+      <text x="173" y="393" text-anchor="middle" fill="#a7f3d0" font-size="11" font-family="monospace">Buffer (8KB Segment 链表) + Pool</text>
+      <rect x="326" y="376" width="262" height="26" rx="5" fill="#0f172a" stroke="#10b981"/>
+      <text x="457" y="393" text-anchor="middle" fill="#a7f3d0" font-size="11" font-family="monospace">AsyncTimeout Watchdog 精准超时</text>
+      <rect x="610" y="376" width="266" height="26" rx="5" fill="#0f172a" stroke="#10b981"/>
+      <text x="743" y="393" text-anchor="middle" fill="#a7f3d0" font-size="11" font-family="monospace">Socket / SSLSocket (HTTP/1.1 &amp; H2)</text>
+    </svg>
+    <div class="diagram-caption">图 1-1：OkHttp 4.12.x + Retrofit + Okio 三层协作边界与全局共享资源架构全景图</div>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-1-2">
+  <h2>1.2 为什么全 App 必须共享单例 OkHttpClient？</h2>
+  <p>OkHttp 官方文档将 <strong>“OkHttpClients Should Be Shared”</strong> 放在最显眼的位置，但在真实线上事故中，“每次请求或每个 Repository 各自 <code>OkHttpClient()</code>” 依然是导致 <strong>FD 耗尽崩溃（Too many open files）</strong>、<strong>OOM（pthread_create failed）</strong> 以及 <strong>弱网延迟飙升</strong> 的头号元凶。</p>
+
+  <h3 id="sec-1-2-cost">重复创建 OkHttpClient 的三大灾难后果</h3>
+  <ol>
+    <li><strong>连接池彻底失效（TCP + TLS 握手全量重做）</strong>：每个 <code>OkHttpClient</code> 内部持有独立的 <code>ConnectionPool</code>（底层委托 <code>RealConnectionPool</code>）。新建实例意味着无法复用已有长连接，每次 HTTPS 请求都额外付出 <code>1 RTT (TCP) + 1~2 RTT (TLS)</code>，在 4G/弱网下首包延迟直接增加 300ms~900ms，且 HTTP/2 多路复用退化为“每次新建单流”。</li>
+    <li><strong>线程池与守护线程爆炸</strong>：每个 <code>OkHttpClient</code> 都持有独立的 <code>Dispatcher</code>（内部创建无上限的 <code>ThreadPoolExecutor(0, Integer.MAX_VALUE, 60s)</code>）与 <code>TaskRunner</code> 后台清理线程。频繁实例化会产生大量孤儿线程，突破 Android 进程的线程数 / 虚拟内存上限（<code>OutOfMemoryError: pthread_create (1040KB stack) failed</code>）。</li>
+    <li><strong>磁盘缓存锁冲突与损坏</strong>：如果两个 <code>OkHttpClient</code> 指向同一个 <code>Cache</code> 目录，各自维护的 <code>DiskLruCache</code> 会并发写同一个 <code>journal</code> 日志文件，导致缓存元数据错乱甚至 <code>IOException</code>。</li>
+  </ol>
+
+  <h3 id="sec-1-2-newbuilder">正确派生差异化配置：<code>baseClient.newBuilder()</code> 浅拷贝共享池</h3>
+  <p>当业务确实需要针对“大文件下载（超长读写超时）”、“埋点上报（极短超时）”或“独立鉴权模块”定制不同超时或拦截器时，<strong>绝对不要 <code>OkHttpClient.Builder()</code> 重新构造</strong>，而是调用 <code>baseClient.newBuilder()</code>。源码证明它会浅拷贝共享所有重型池对象：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> okhttp3/OkHttpClient.kt (4.12.x 源码节选)</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">// OkHttpClient.kt — newBuilder() 保留并共享核心重型组件
+open fun newBuilder(): Builder = Builder(this)
+
+internal constructor(okHttpClient: OkHttpClient) : this() {
+  // ✅ 以下三大重型基础设施全部按引用共享，零额外线程与 Socket 开销
+  this.dispatcher = okHttpClient.dispatcher
+  this.connectionPool = okHttpClient.connectionPool
+  this.cache = okHttpClient.cache
+  this.dns = okHttpClient.dns
+  this.sslSocketFactoryOrNull = okHttpClient.sslSocketFactoryOrNull
+  this.certificateChainCleaner = okHttpClient.certificateChainCleaner
+
+  // ✅ 拦截器列表做浅拷贝（MutableList），新 Builder 可自由增删而不污染全局单例
+  this.interceptors += okHttpClient.interceptors
+  this.networkInterceptors += okHttpClient.networkInterceptors
+
+  // ✅ 超时、事件监听工厂等轻量配置均可安全覆写
+  this.callTimeout = okHttpClient.callTimeoutMillis
+  this.connectTimeout = okHttpClient.connectTimeoutMillis
+  this.readTimeout = okHttpClient.readTimeoutMillis
+  this.writeTimeout = okHttpClient.writeTimeoutMillis
+}</code></pre>
+  </div>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 生产级单例 NetworkClient 工厂（Kotlin 标准模板）</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">package com.example.app.network
+
+import android.content.Context
+import okhttp3.Cache
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+object NetworkClient {
+
+    @Volatile
+    private var baseClient: OkHttpClient? = null
+
+    fun init(appContext: Context) {
+        if (baseClient != null) return
+        synchronized(this) {
+            if (baseClient != null) return
+            val cacheDir = File(appContext.cacheDir, "http_disk_cache")
+            val dispatcher = Dispatcher().apply {
+                maxRequests = 64
+                // 若 App 主域名高并发（如 Feeds + 图片同域），可适当上调至 12~16
+                maxRequestsPerHost = 10
+            }
+            baseClient = OkHttpClient.Builder()
+                .dispatcher(dispatcher)
+                .connectionPool(ConnectionPool(maxIdleConnections = 8, keepAliveDuration = 5, TimeUnit.MINUTES))
+                .cache(Cache(cacheDir, 50L * 1024 * 1024)) // 50 MB 磁盘缓存
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .writeTimeout(15, TimeUnit.SECONDS)
+                .callTimeout(30, TimeUnit.SECONDS)         // 端到端硬超时兜底（含 DNS + 重试）
+                .retryOnConnectionFailure(true)
+                .eventListenerFactory(MetricsEventListener.Factory)
+                .build()
+        }
+    }
+
+    /** 常规 API 复用基础单例 */
+    fun defaultClient(): OkHttpClient =
+        requireNotNull(baseClient) { "NetworkClient.init(context) must be called in Application.onCreate" }
+
+    /** 大文件上传/下载派生 Client：共享底层 ConnectionPool / Dispatcher，仅覆写超时 */
+    val fileTransferClient: OkHttpClient by lazy {
+        defaultClient().newBuilder()
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS) // 关闭整体硬超时，由单步读写超时与用户取消控制
+            .build()
+    }
+}</code></pre>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-1-3">
+  <h2>1.3 Request / ResponseBody 不可变与流式契约</h2>
+  <p>理解 OkHttp 对象模型的核心只需记住两句话：<strong><code>Request</code> 与 <code>Response</code>（元数据头）是不可变值对象，可安全跨线程共享；<code>ResponseBody</code> 是一次性底层 Socket 字节流，必须被完整消费或显式关闭。</strong></p>
+
+  <h3 id="sec-1-3-body-contract">ResponseBody 消费铁律与内存安全</h3>
+  <ul>
+    <li><strong><code>use {}</code> 强制关闭</strong>：任何直接调用 <code>client.newCall(req).execute()</code> 的代码，必须使用 Kotlin <code>response.use { ... }</code> 块（等价 Java <code>try-with-resources</code>）。即便业务只检查了 <code>response.code</code> 而不读取 Body，不关闭也会导致底层 TCP 连接无法归还连接池。</li>
+    <li><strong><code>string()</code> / <code>bytes()</code> 只能消费一次且严禁用于大文件</strong>：调用 <code>body.string()</code> 会将整个响应体一次性读入 JVM 堆内存并在内部 <code>use</code> 自动关流；第二次调用会抛出 <code>IllegalStateException("closed")</code>，而对 50MB 安装包调用 <code>string()</code> 或 <code>bytes()</code> 会瞬间触发 OOM。</li>
+    <li><strong>大响应体必须流式处理</strong>：使用 <code>body.source()</code>（Okio <code>BufferedSource</code>）直接 <code>readAll(fileSink)</code> 写盘，或交给 Gson/Moshi <code>JsonReader</code> 流式反序列化，峰值堆占用仅 8KB~16KB。</li>
+    <li><strong>自定义 <code>RequestBody</code> 的 <code>isOneShot()</code> 契约</strong>：若你的上传流不支持重读（例如管道流），必须重写 <code>override fun isOneShot(): Boolean = true</code>，否则 <code>RetryAndFollowUpInterceptor</code> 在连接失败自动重试时会二次调用 <code>writeTo()</code> 引发异常或上传空包。</li>
+  </ul>
+
+  <div class="callout warn">
+    <div class="callout-title">⚠️ 工程规范：在拦截器里偷看 ResponseBody 切勿直接调用 <code>body.string()</code></div>
+    <p>日志拦截器或验签拦截器如果需要读取响应体内容，正确做法是调用 <code>response.peekBody(maxBytes)</code>（它会克隆底层 <code>BufferedSource</code> 的缓冲视角并限制最大字节数防止 OOM），或者在消费后通过 <code>response.newBuilder().body(rawBytes.toResponseBody(contentType)).build()</code> 重建新流，绝不可直接消费原 <code>ResponseBody</code> 后原样返回。</p>
+  </div>
+
+  <h3 id="sec-1-3-sync-async">同步 <code>execute()</code> vs 异步 <code>enqueue()</code> 与协程取消</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>维度</th>
+          <th>同步调用 <code>call.execute()</code></th>
+          <th>异步调用 <code>call.enqueue(callback)</code></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>执行线程</strong></td>
+          <td>在<strong>当前调用线程</strong>阻塞执行（严禁在 Android 主线程调用，会触发 <code>NetworkOnMainThreadException</code>）。</td>
+          <td>由 <code>Dispatcher.executorService</code> 后台线程池调度执行，回调 <code>onResponse/onFailure</code> 仍在<strong>子线程</strong>触发。</td>
+        </tr>
+        <tr>
+          <td><strong>并发流控</strong></td>
+          <td>仅登记进 <code>Dispatcher.runningSyncCalls</code>，<strong>不受</strong> <code>maxRequests=64</code> 与 <code>maxRequestsPerHost=5</code> 队列限制！</td>
+          <td>严格受 <code>maxRequests</code> 与 <code>maxRequestsPerHost</code> 双阈值排队流控，保护服务端与客户端资源。</td>
+        </tr>
+        <tr>
+          <td><strong>与 Kotlin 协程配合</strong></td>
+          <td>配合 <code>withContext(Dispatchers.IO)</code> 虽简单，但协程取消时无法立刻中断阻塞 Socket（除非手动绑定 <code>call.cancel()</code>）。</td>
+          <td>推荐用 <code>suspendCancellableCoroutine</code> 封装 <code>enqueue()</code>，在 <code>invokeOnCancellation { call.cancel() }</code> 时毫秒级释放 Socket 与队列槽位。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 支持协程结构化取消的 Call.await() 扩展函数</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+suspend fun Call.await(): Response = suspendCancellableCoroutine { cont -&gt;
+    // 页面销毁 / ViewModel onCleared 时立刻 cancel 底层 Socket，释放连接与流量
+    cont.invokeOnCancellation {
+        runCatching { cancel() }
+    }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            if (cont.isActive) cont.resumeWithException(e)
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            if (cont.isActive) {
+                cont.resume(response)
+            } else {
+                // 协程在响应返回瞬间已取消：必须立刻关闭 Response 防止连接泄漏
+                response.close()
+            }
+        }
+    })
+}</code></pre>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-1-4">
+  <h2>1.4 生产级 <code>EventListener</code> 全链路耗时埋点实战</h2>
+  <p>当线上出现“接口 P95 耗时从 300ms 飙升到 2.4s”时，只在拦截器里打一个总耗时根本无法定位瓶颈——到底是 <strong>LocalDNS 劫持超时</strong>、<strong>TCP 建连丢包重传</strong>、<strong>TLS 握手协商慢</strong>、<strong>连接池排队等待</strong>，还是 <strong>服务端 TTFB（首字节时间）慢</strong>？</p>
+  <p>OkHttp 提供的 <code>EventListener</code> 贯穿单个 <code>RealCall</code> 的完整生命周期，能以 <strong>纳秒级精度（<code>System.nanoTime()</code>）</strong> 采集每一个网络阶段的真实开销。</p>
+
+  <h3 id="sec-1-4-timeline">全链路 6 大黄金指标公式</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>指标名称</th>
+          <th>精确计算公式（起止回调）</th>
+          <th>健康参考值（4G/5G）</th>
+          <th>异常升高时的首要排查方向</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>DNS 耗时</strong></td>
+          <td><code>dnsEnd - dnsStart</code></td>
+          <td>&lt; 40 ms（命中缓存 0ms）</td>
+          <td>运营商 LocalDNS 抖动/IPv6 探测卡顿；引入 HttpDNS 并行降级。</td>
+        </tr>
+        <tr>
+          <td><strong>TCP 建连耗时</strong></td>
+          <td><code>secureConnectStart</code>（或 <code>connectEnd</code>）<code>- connectStart</code></td>
+          <td>30 ~ 120 ms（1 RTT）</td>
+          <td>复用率低（检查 <code>connectionReused</code>）、跨运营商路由、SYN 重传。</td>
+        </tr>
+        <tr>
+          <td><strong>TLS 握手耗时</strong></td>
+          <td><code>secureConnectEnd - secureConnectStart</code></td>
+          <td>40 ~ 160 ms（TLS 1.3 为 1 RTT）</td>
+          <td>服务端未开启 TLS 1.3 / Session Resumption、证书链过长。</td>
+        </tr>
+        <tr>
+          <td><strong>上行发送耗时</strong></td>
+          <td><code>requestBodyEnd - requestHeadersStart</code></td>
+          <td>&lt; 30 ms（普通 JSON）</td>
+          <td>上行带宽受限、上传大 Payload 未压缩或客户端缓冲慢。</td>
+        </tr>
+        <tr>
+          <td><strong>服务端 TTFB</strong></td>
+          <td><code>responseHeadersStart - requestEnd</code></td>
+          <td>50 ~ 250 ms</td>
+          <td>网关转发、后端数据库/RPC 慢查询（客户端网络层无责，直接甩锅后端）。</td>
+        </tr>
+        <tr>
+          <td><strong>下行读取耗时</strong></td>
+          <td><code>responseBodyEnd - responseBodyStart</code></td>
+          <td>视包体大小而定</td>
+          <td>返回超大无分页 JSON、服务端未开启 Gzip/Brotli 压缩、弱网吞吐低。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-title">💡 避坑：必须使用 <code>EventListener.Factory</code> 按请求隔离状态</div>
+    <p>单个 <code>EventListener</code> 实例若通过 <code>.eventListener(singleton)</code> 注册，会在高并发下被所有请求共享，导致成员时间戳相互覆盖！生产环境必须注册 <code>.eventListenerFactory { call -&gt; MetricsEventListener(call) }</code>，为每个 <code>Call</code> 分配独立轻量级采集实例，且采集到的时间戳使用单调递增的 <code>System.nanoTime()</code> 而非易受校时跳变影响的 <code>System.currentTimeMillis()</code>。</p>
+  </div>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 生产级 MetricsEventListener 全链路耗时采集器</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">package com.example.app.network.metrics
+
+import okhttp3.*
+import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
+
+data class NetworkTraceMetrics(
+    val url: String,
+    val protocol: String,
+    val connectionReused: Boolean,
+    val dnsMs: Long,
+    val tcpMs: Long,
+    val tlsMs: Long,
+    val requestSendMs: Long,
+    val ttfbMs: Long,
+    val responseBodyMs: Long,
+    val totalMs: Long,
+    val responseBytes: Long,
+    val statusCode: Int,
+    val error: String? = null
+)
+
+class MetricsEventListener private constructor() : EventListener() {
+
+    private var callStartNs = 0L
+    private var dnsStartNs = 0L;        private var dnsTotalNs = 0L
+    private var connectStartNs = 0L;    private var tcpTotalNs = 0L
+    private var tlsStartNs = 0L;        private var tlsTotalNs = 0L
+    private var reqStartNs = 0L;        private var reqEndNs = 0L
+    private var respHdrStartNs = 0L
+    private var respBodyStartNs = 0L;   private var respBodyTotalNs = 0L
+
+    private var didConnect = false
+    private var protocolName = "unknown"
+    private var statusCode = -1
+    private var respBytes = 0L
+
+    override fun callStart(call: Call) { callStartNs = System.nanoTime() }
+
+    override fun dnsStart(call: Call, domainName: String) { dnsStartNs = System.nanoTime() }
+    override fun dnsEnd(call: Call, domainName: String, inetAddressList: List&lt;InetAddress&gt;) {
+        dnsTotalNs += (System.nanoTime() - dnsStartNs)
+    }
+
+    override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+        didConnect = true
+        connectStartNs = System.nanoTime()
+    }
+
+    override fun secureConnectStart(call: Call) {
+        val now = System.nanoTime()
+        tcpTotalNs += (now - connectStartNs) // TCP 三次握手完成，进入 TLS 握手
+        tlsStartNs = now
+    }
+
+    override fun secureConnectEnd(call: Call, handshake: Handshake?) {
+        tlsTotalNs += (System.nanoTime() - tlsStartNs)
+    }
+
+    override fun connectEnd(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?) {
+        // 纯 HTTP 明文请求没有 secureConnectStart，此时计入 TCP 耗时
+        if (tlsStartNs == 0L) tcpTotalNs += (System.nanoTime() - connectStartNs)
+        protocol?.let { protocolName = it.toString() }
+    }
+
+    override fun connectionAcquired(call: Call, connection: Connection) {
+        protocolName = connection.protocol().toString()
+    }
+
+    override fun requestHeadersStart(call: Call) { reqStartNs = System.nanoTime() }
+    override fun requestHeadersEnd(call: Call, request: Request) { reqEndNs = System.nanoTime() }
+    override fun requestBodyEnd(call: Call, byteCount: Long) { reqEndNs = System.nanoTime() }
+
+    override fun responseHeadersStart(call: Call) { respHdrStartNs = System.nanoTime() }
+    override fun responseHeadersEnd(call: Call, response: Response) { statusCode = response.code }
+
+    override fun responseBodyStart(call: Call) { respBodyStartNs = System.nanoTime() }
+    override fun responseBodyEnd(call: Call, byteCount: Long) {
+        respBytes = byteCount
+        respBodyTotalNs += (System.nanoTime() - respBodyStartNs)
+    }
+
+    override fun callEnd(call: Call) = emitReport(call, null)
+    override fun callFailed(call: Call, ioe: IOException) = emitReport(call, ioe.javaClass.simpleName + ":" + ioe.message)
+
+    private fun emitReport(call: Call, error: String?) {
+        val totalNs = System.nanoTime() - callStartNs
+        val ttfbNs = if (respHdrStartNs &gt; reqEndNs &amp;&amp; reqEndNs &gt; 0L) respHdrStartNs - reqEndNs else 0L
+        val reqSendNs = if (reqEndNs &gt; reqStartNs &amp;&amp; reqStartNs &gt; 0L) reqEndNs - reqStartNs else 0L
+
+        val metrics = NetworkTraceMetrics(
+            url = call.request().url.encodedPath,
+            protocol = protocolName,
+            connectionReused = !didConnect, // 未触发 connectStart 即 100% 复用池中长连接
+            dnsMs = TimeUnit.NANOSECONDS.toMillis(dnsTotalNs),
+            tcpMs = TimeUnit.NANOSECONDS.toMillis(tcpTotalNs),
+            tlsMs = TimeUnit.NANOSECONDS.toMillis(tlsTotalNs),
+            requestSendMs = TimeUnit.NANOSECONDS.toMillis(reqSendNs),
+            ttfbMs = TimeUnit.NANOSECONDS.toMillis(ttfbNs),
+            responseBodyMs = TimeUnit.NANOSECONDS.toMillis(respBodyTotalNs),
+            totalMs = TimeUnit.NANOSECONDS.toMillis(totalNs),
+            responseBytes = respBytes,
+            statusCode = statusCode,
+            error = error
+        )
+        // 上报至 APM（如采样率 5%，错误请求 100% 上报）
+        NetworkApmReporter.report(metrics)
+    }
+
+    companion object {
+        val Factory: EventListener.Factory = EventListener.Factory { MetricsEventListener() }
+    }
+}</code></pre>
+  </div>
+
+  <div class="callout tip">
+    <div class="callout-title">✅ 架构师指标看板：盯住 <code>connectionReused</code> 复用率</div>
+    <p>在生产环境 APM 看板中，健康 App 的 <strong>长连接复用率（<code>!didConnect</code>）通常应高于 80%~90%</strong>。如果某次发版后复用率突然跌至 30% 以下，优先检查三件事：① 是否有业务偷偷 <code>new OkHttpClient()</code>；② 服务端 Nginx/Envoy 是否调小了 <code>keepalive_timeout</code> 或返回了 <code>Connection: close</code>；③ 是否存在大量未关闭的 <code>ResponseBody</code> 挤爆了连接池。</p>
+  </div>
+</section>
+
+
+        <nav class="page-pager" aria-label="章节翻页">
+  <a class="pager-card" href="../index.html"><span class="pager-label">← 返回门户</span><span class="pager-title">手册首页总览</span></a>
+  <a class="pager-card next" href="./02-dispatcher-interceptors.html"><span class="pager-label">下一模块 →</span><span class="pager-title">模块二：Dispatcher 并发调度与五大内置拦截器责任链</span></a>
+</nav>
+
+        <footer class="manual-footer">
+          <p><strong>OkHttp 4.x 详解：源码架构、协议内核与网络性能优化专家手册</strong> · <a href="../index.html" style="color:var(--accent);text-decoration:none;font-weight:700;">返回全书索引首页</a></p>
+          <p>按 <code>⌘K</code> / <code>Ctrl+K</code> 可跨全部 6 个模块实时搜索任意源码类、算法与踩坑点。</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-label="全站搜索">
+    <div class="search-dialog">
+      <div class="search-input-wrap">
+        <span>🔍</span>
+        <input id="search-input" type="text" data-hint="搜索 RealCall、Dispatcher、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、ResponseBody 泄漏..." placeholder="搜索 RealCall、Dispatcher、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、ResponseBody 泄漏..." autocomplete="off" />
+        <button id="search-close" class="icon-btn" type="button" style="height:28px;padding:0 10px;font-size:0.78rem;">ESC</button>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <button id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部">↑</button>
+
+  <script src="../assets/search-index.js"></script>
+  <script src="../assets/app.js"></script>
+  <script src="../assets/extra.js"></script>
+</body>
+</html>

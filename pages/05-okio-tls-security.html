@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="剖析 Okio Buffer 双向循环 Segment（8KB）链表、SegmentPool（64KB）池化复用与零数组拷贝，拆解 AsyncTimeout Watchdog 守护线程、TLS 1.3 优化、CertificatePinner、HttpDNS 防劫持与 mTLS 双向认证。" />
+  <title>模块五：Okio 零拷贝引擎、AsyncTimeout 看门狗与网络安全实战 · OkHttp 4.x 源码与性能手册</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+</head>
+<body data-base="..">
+  <div id="reading-progress" aria-hidden="true"></div>
+
+  <header class="top-header">
+    <div class="header-left">
+      <button id="menu-btn" class="menu-btn" aria-label="打开目录">☰</button>
+      <a class="brand" href="../index.html">
+        <span>OkHttp 4.x 源码与性能手册</span>
+        <span class="brand-badge">4.12.x 专家版</span>
+      </a>
+      <nav class="header-nav" aria-label="模块导航">
+        <a href="../index.html" class="">首页总览</a>
+        <a href="../pages/01-basics-client.html" class="">01 架构与规范</a>
+        <a href="../pages/02-dispatcher-interceptors.html" class="">02 调度与拦截器</a>
+        <a href="../pages/03-connection-pool-http2.html" class="">03 连接池与 H2</a>
+        <a href="../pages/04-cache-strategy.html" class="">04 缓存状态机</a>
+        <a href="../pages/05-okio-tls-security.html" class="active">05 Okio 与安全</a>
+        <a href="../pages/06-perf-pitfalls.html" class="">06 调优与排障</a>
+      </nav>
+    </div>
+    <div class="header-right">
+      <button id="search-trigger" class="search-trigger" type="button" aria-label="全站搜索">
+        <span>🔍 <span class="search-text">全站搜索源码 / 踩坑...</span></span>
+        <span class="search-kbd">⌘K</span>
+      </button>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换主题">🌙 暗黑</button>
+    </div>
+  </header>
+
+  <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+  <div class="layout" id="top">
+    <aside id="sidebar" class="sidebar" aria-label="模块与本页目录">
+      <div class="sidebar-section-title">
+        <span>全书模块切换</span>
+        <span>6 篇</span>
+      </div>
+      <ul class="module-nav-list">
+        <li><a class="module-nav-link" href="../index.html"><span class="mod-num">🏠</span><span>返回手册首页总览</span></a></li>
+        <li><a class="module-nav-link " href="./01-basics-client.html"><span class="mod-num">01</span><span>架构与规范</span></a></li>
+        <li><a class="module-nav-link " href="./02-dispatcher-interceptors.html"><span class="mod-num">02</span><span>调度与拦截器</span></a></li>
+        <li><a class="module-nav-link " href="./03-connection-pool-http2.html"><span class="mod-num">03</span><span>连接池与 H2</span></a></li>
+        <li><a class="module-nav-link " href="./04-cache-strategy.html"><span class="mod-num">04</span><span>缓存状态机</span></a></li>
+        <li><a class="module-nav-link current" href="./05-okio-tls-security.html"><span class="mod-num">05</span><span>Okio 与安全</span></a></li>
+        <li><a class="module-nav-link " href="./06-perf-pitfalls.html"><span class="mod-num">06</span><span>调优与排障</span></a></li>
+      </ul>
+      <div class="sidebar-section-title">
+        <span>本页大纲</span>
+        <span>模块 05</span>
+      </div>
+      <ul class="toc-list">
+        <li><a class="toc-link level-h2" href="#sec-5-1">5.1 Okio 零拷贝引擎：Segment 双向链表与 SegmentPool 池化</a></li>
+        <li><a class="toc-link level-h3" href="#sec-5-1-zerocopy">三大核心优化原语拆解</a></li>
+        <li><a class="toc-link level-h2" href="#sec-5-2">5.2 AsyncTimeout Watchdog 守护线程与精准 callTimeout</a></li>
+        <li><a class="toc-link level-h3" href="#sec-5-2-watchdog">Watchdog 单链表定时中断机制源码</a></li>
+        <li><a class="toc-link level-h2" href="#sec-5-3">5.3 TLS 1.3 优化、CertificatePinner、HttpDNS 与 mTLS 实战</a></li>
+        <li><a class="toc-link level-h3" href="#sec-5-3-tls">TLS 1.2 vs TLS 1.3 握手优化</a></li>
+        <li><a class="toc-link level-h3" href="#sec-5-3-pinner">CertificatePinner 证书锁定防中间人抓包（MITM）</a></li>
+        <li><a class="toc-link level-h3" href="#sec-5-3-httpdns">自定义 Dns 接入 HttpDNS 防劫持 + 慢解析降级</a></li>
+        <li><a class="toc-link level-h3" href="#sec-5-3-mtls">双向 TLS 认证（mTLS）与 okhttp-tls 配置实战</a></li>
+      </ul>
+    </aside>
+
+    <main class="main-content">
+      <div class="content-container">
+        <div class="breadcrumb">
+          <a href="../index.html">🏠 首页总览</a>
+          <span>/</span>
+          <span>模块 05 · Okio 与安全</span>
+        </div>
+
+        <section class="hero module-hero">
+          <div class="hero-tags">
+            <span class="hero-tag">PART 05 · 底层 IO 与安全</span>
+            <span class="hero-tag">OkHttp 4.12.x 源码基准</span><span class="hero-tag">Kotlin 工程实战</span>
+          </div>
+          <h1>模块五：Okio 零拷贝引擎、AsyncTimeout 看门狗与网络安全实战</h1>
+          <p class="hero-desc">剖析 Okio Buffer 双向循环 Segment（8KB）链表、SegmentPool（64KB）池化复用与零数组拷贝，拆解 AsyncTimeout Watchdog 守护线程、TLS 1.3 优化、CertificatePinner、HttpDNS 防劫持与 mTLS 双向认证。</p>
+        </section>
+
+<section class="doc-section" id="sec-5-1">
+  <h2>5.1 Okio 零拷贝引擎：<code>Segment</code> 双向链表与 <code>SegmentPool</code> 池化</h2>
+  <p>OkHttp 在移动端的内存分配极少、吞吐远超传统 <code>HttpURLConnection</code>，其幕后英雄就是 Square 同厂打造的 <strong>Okio</strong>。传统 JDK <code>BufferedInputStream</code> → <code>ByteArrayOutputStream</code> 在跨层传递数据时，需要反复创建 <code>byte[]</code> 并调用 <code>System.arraycopy()</code> 拷贝字节，同时频繁触发 Young GC 引发 UI 掉帧。</p>
+  <p>Okio 的 <code>Buffer</code> 彻底抛弃了单一连续大数组，改用 <strong>固定 8192 字节（8KB）的 <code>Segment</code> 双向循环链表</strong>：</p>
+
+  <div class="diagram-card">
+    <svg viewBox="0 0 920 415" width="920" height="415" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Okio Buffer 双向循环 Segment 链表与 SegmentPool 零拷贝指针转移架构图">
+      <defs>
+        <marker id="ok-sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+        </marker>
+        <marker id="ok-em" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+        </marker>
+        <marker id="ok-amb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+        </marker>
+        <marker id="ok-purp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#a78bfa"/>
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="920" height="415" rx="14" fill="#0f172a"/>
+      <text x="460" y="28" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700" font-family="system-ui, sans-serif">Okio Buffer 双向循环 Segment (8KB) 链表 + SegmentPool 零拷贝架构</text>
+
+      <!-- Source Buffer -->
+      <rect x="24" y="48" width="560" height="148" rx="10" fill="#1e293b" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="42" y="70" fill="#38bdf8" font-size="12" font-weight="700">Source Buffer（双向循环链表：head ←→ Seg #1 ←→ Seg #2 ←→ head）</text>
+
+      <!-- Seg 1 -->
+      <rect x="44" y="84" width="234" height="96" rx="7" fill="#0f172a" stroke="#38bdf8" stroke-width="1.3"/>
+      <text x="161" y="102" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="700" font-family="monospace">Segment #1 (head · 8192 B)</text>
+      <rect x="56" y="110" width="210" height="22" rx="4" fill="#1e293b"/>
+      <rect x="86" y="110" width="142" height="22" rx="4" fill="#0284c7"/>
+      <text x="157" y="125" text-anchor="middle" fill="#fff" font-size="9.5" font-family="monospace">pos=1024 .. limit=6144</text>
+      <text x="58" y="149" fill="#94a3b8" font-size="9.5" font-family="monospace">shared=false | owner=true</text>
+      <text x="58" y="166" fill="#34d399" font-size="9.5" font-family="monospace">read() 消费完 → 归还 SegmentPool</text>
+
+      <!-- Seg 2 -->
+      <rect x="330" y="84" width="234" height="96" rx="7" fill="#0f172a" stroke="#a78bfa" stroke-width="1.3"/>
+      <text x="447" y="102" text-anchor="middle" fill="#c4b5fd" font-size="11" font-weight="700" font-family="monospace">Segment #2 (tail · 8192 B)</text>
+      <rect x="342" y="110" width="210" height="22" rx="4" fill="#1e293b"/>
+      <rect x="342" y="110" width="160" height="22" rx="4" fill="#7c3aed"/>
+      <text x="422" y="125" text-anchor="middle" fill="#fff" font-size="9.5" font-family="monospace">pos=0 .. limit=6400</text>
+      <text x="344" y="149" fill="#94a3b8" font-size="9.5" font-family="monospace">shared=true (clone/split 零拷贝共享)</text>
+      <text x="344" y="166" fill="#fbbf24" font-size="9.5" font-family="monospace">禁止被修改，避免污染共享视图</text>
+
+      <!-- Double arrows between Seg 1 and Seg 2 -->
+      <line x1="278" y1="122" x2="328" y2="122" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#ok-sky)"/>
+      <line x1="330" y1="142" x2="280" y2="142" stroke="#a78bfa" stroke-width="1.6" marker-end="url(#ok-purp)"/>
+
+      <!-- Zero-Copy Pointer Transfer -->
+      <rect x="614" y="48" width="282" height="148" rx="10" fill="#064e3b" fill-opacity="0.4" stroke="#10b981" stroke-width="1.5"/>
+      <text x="755" y="70" text-anchor="middle" fill="#34d399" font-size="12" font-weight="700">Target Buffer（写入零拷贝转移）</text>
+      <rect x="634" y="88" width="242" height="50" rx="6" fill="#0f172a" stroke="#34d399"/>
+      <text x="755" y="108" text-anchor="middle" fill="#a7f3d0" font-size="11" font-weight="700" font-family="monospace">target.write(source, byteCount)</text>
+      <text x="755" y="126" text-anchor="middle" fill="#cbd5e1" font-size="10">直接摘下源 Segment 指针挂到目标 tail！</text>
+      <text x="755" y="158" text-anchor="middle" fill="#6ee7b7" font-size="10.5" font-weight="700">✓ 0 次 byte[] 数组分配</text>
+      <text x="755" y="176" text-anchor="middle" fill="#6ee7b7" font-size="10.5" font-weight="700">✓ 0 次 System.arraycopy() CPU 拷贝</text>
+
+      <!-- Transfer arrow -->
+      <path d="M 564 122 L 612 122" fill="none" stroke="#34d399" stroke-width="2.2" marker-end="url(#ok-em)"/>
+      <text x="588" y="114" text-anchor="middle" fill="#34d399" font-size="9.5" font-weight="700">O(1) 移交</text>
+
+      <!-- Bottom: SegmentPool -->
+      <rect x="24" y="226" width="872" height="168" rx="10" fill="#172033" stroke="#f59e0b" stroke-width="1.4"/>
+      <text x="44" y="250" fill="#fcd34d" font-size="12.5" font-weight="700">SegmentPool 全局对象池（Okio 3.x 分片无锁 CAS 哈希桶 · 每桶上限 64KB = 8 个 Segment）</text>
+
+      <!-- Pool Buckets -->
+      <rect x="44" y="266" width="256" height="108" rx="8" fill="#0f172a" stroke="#fbbf24"/>
+      <text x="172" y="287" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="700" font-family="monospace">HashBuckets[threadId &amp; (N-1)]</text>
+      <text x="58" y="308" fill="#cbd5e1" font-size="10">• 按 CPU 核数向上取 2 的幂建分片桶</text>
+      <text x="58" y="326" fill="#cbd5e1" font-size="10">• AtomicReferenceArray 无锁 CAS 操作</text>
+      <text x="58" y="344" fill="#cbd5e1" font-size="10">• 彻底消除 Okio 1.x 全局 synchronized 锁竞争</text>
+      <text x="58" y="362" fill="#34d399" font-size="10">• take() 复用 / recycle() 归还清空 pos=limit=0</text>
+
+      <!-- Split & Compact rules -->
+      <rect x="322" y="266" width="268" height="108" rx="8" fill="#0f172a" stroke="#38bdf8"/>
+      <text x="456" y="287" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="700">split() 阈值与 compact() 碎片合并</text>
+      <text x="336" y="308" fill="#cbd5e1" font-size="10">• split(byteCount &gt;= 1024): 共享底层 byte[]</text>
+      <text x="336" y="326" fill="#cbd5e1" font-size="10">  仅切分 [pos, limit] 游标（零拷贝！）</text>
+      <text x="336" y="344" fill="#cbd5e1" font-size="10">• split(&lt; 1024): 小数据直接 arraycopy 避碎片</text>
+      <text x="336" y="362" fill="#fbbf24" font-size="10">• compact(): 前驱剩余空间足够时自动合并释放</text>
+
+      <!-- Okio vs JDK -->
+      <rect x="612" y="266" width="264" height="108" rx="8" fill="#0f172a" stroke="#10b981"/>
+      <text x="744" y="287" text-anchor="middle" fill="#6ee7b7" font-size="11" font-weight="700">对比传统 JDK IO 性能收益</text>
+      <text x="626" y="308" fill="#cbd5e1" font-size="10">• 避免每次读写反复 new byte[8192]</text>
+      <text x="626" y="326" fill="#cbd5e1" font-size="10">• 高并发网络场景 Young GC 频率降低 60%+</text>
+      <text x="626" y="344" fill="#cbd5e1" font-size="10">• 配合 ByteString 实现不可变二进制零开销封装</text>
+      <text x="626" y="362" fill="#34d399" font-size="10">• 完整统一同步/异步 Timeout 超时模型</text>
+
+      <!-- Recycle arrow from Seg 1 to Pool -->
+      <path d="M 161 180 L 161 264" fill="none" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ok-amb)"/>
+      <text x="198" y="216" fill="#fde68a" font-size="9.5" font-weight="700">take() / recycle()</text>
+    </svg>
+    <div class="diagram-caption">图 5-1：Okio 3.x Buffer 双向循环 Segment (8KB) 链表、零拷贝指针移交与分片无锁 SegmentPool 架构图</div>
+  </div>
+
+  <h3 id="sec-5-1-zerocopy">三大核心优化原语拆解</h3>
+  <ul>
+    <li><strong><code>Buffer.write(source: Buffer, byteCount: Long)</code> 指针转移</strong>：当 OkHttp 从 Socket 读入数据到 <code>source</code>，再交给 <code>CacheInterceptor</code> 或上层消费时，如果移动长度涵盖整块 <code>Segment</code>，Okio 直接修改链表 <code>prev/next</code> 指针把 <code>Segment</code> 从 <code>source</code> 摘下挂到 <code>target</code>，<strong>全程零数组拷贝</strong>。</li>
+    <li><strong><code>Segment.split(byteCount)</code> 写时共享</strong>：当只需要移动 <code>Segment</code> 中的一部分且 <code>byteCount &gt;= 1024</code>（<code>SHARE_MINIMUM</code>）时，Okio 新建一个轻量 <code>Segment</code> 头壳指向同一个底层 <code>data: ByteArray</code> 并标记 <code>shared = true</code>，仅划分不同的 <code>[pos, limit]</code> 区间。只要 <code>shared == true</code>，后续写操作绝不会污染原数据，也不会提前回收到 <code>SegmentPool</code>。</li>
+    <li><strong><code>Segment.compact()</code> 防内存碎片</strong>：当一个 <code>Segment</code> 消费得只剩少量字节，且前驱 <code>prev</code> 非共享、剩余可写空间足以容纳它时，<code>compact()</code> 会把剩余字节并入前驱并把空出来的 <code>Segment</code> 立即 <code>SegmentPool.recycle()</code>，防止出现成百上千个只装了 10 字节却霸占 8KB 的碎片块。</li>
+  </ul>
+</section>
+
+<section class="doc-section" id="sec-5-2">
+  <h2>5.2 <code>AsyncTimeout</code> Watchdog 守护线程与精准 <code>callTimeout</code></h2>
+  <p>JDK 原生 <code>Socket.setSoTimeout()</code> 只能管住单次 <code>read()</code> 阻塞，却管不住 <strong>DNS 解析卡死</strong>、<strong>多次重试累计耗时</strong>、<strong>TCP 缓慢滴流（每秒 1 字节永远不触发 readTimeout！）</strong> 以及 <strong>写阻塞</strong>。OkHttp 的 <code>callTimeout</code> 能做到“无论卡在 DNS、TLS、连接池还是下载 50% 处，到点必精准打断”，全靠 Okio 的 <strong><code>AsyncTimeout</code> + Watchdog 守护线程</strong>。</p>
+
+  <h3 id="sec-5-2-watchdog">Watchdog 单链表定时中断机制源码</h3>
+  <div class="code-block">
+    <div class="code-header">
+      <span class="lang-pill lang-kotlin">kotlin</span> okio/AsyncTimeout.kt &amp; RealCall.kt 核心机制剖析
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">// RealCall.kt — 整个请求生命周期外层包裹一个 AsyncTimeout
+private val timeout = object : AsyncTimeout() {
+  override fun timedOut() {
+    // ⏱ 无论此刻卡在 DNS、TCP、TLS 还是 Body 读取，Watchdog 到点立刻强杀 Call！
+    cancel()
+  }
+}.apply {
+  timeout(client.callTimeoutMillis.toLong(), MILLISECONDS)
+}
+
+// AsyncTimeout.kt — Watchdog 守护线程核心逻辑
+// 1. 所有活跃的 AsyncTimeout 按 remainingNanos（距到期剩余时间）升序排成一个全局有序单链表 head -&gt; node1 -&gt; node2
+// 2. enter() 时按到期时间插入有序链表；若插入位置成为新队头，立刻 lock.notify() 唤醒 Watchdog 重算睡眠时间
+// 3. Watchdog 线程循环调用 awaitTimeout()：
+//    - 若链表为空且闲置超 60 秒（IDLE_TIMEOUT_MILLIS），Watchdog 自动退出（零常驻后台线程！）
+//    - 若队头未到期，调用 condition.await(waitNanos) 精准挂起
+//    - 若队头已到期，移出链表并执行 node.timedOut() → 触发 socket.close() 强行打断阻塞中的业务线程！
+// 4. 业务线程捕获 SocketException 后，经 exit() 发现 timedOut == true，
+//    自动包装并抛出语义清晰的 InterruptedIOException("timeout")！</code></pre>
+  </div>
+
+  <div class="callout tip">
+    <div class="callout-title">✅ 4 大超时参数最佳实践配比</div>
+    <ul>
+      <li><code>connectTimeout = 10s</code>：单次 TCP + TLS 建连超时（弱网下过短易误杀，过长拖慢多 IP 容灾切换）。</li>
+      <li><code>readTimeout = 15s</code>：相邻两次从 Socket 读到字节的最大间隔（防连接假死）。</li>
+      <li><code>writeTimeout = 15s</code>：单次写缓冲阻塞上限。</li>
+      <li><code>callTimeout = 30s</code>（普通 API）/ <code>0</code>（大文件上传下载）：端到端总硬超时，防止“服务端每次 14 秒吐 1 字节”绕过 <code>readTimeout</code> 导致页面无限转圈！</li>
+    </ul>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-5-3">
+  <h2>5.3 TLS 1.3 优化、<code>CertificatePinner</code>、HttpDNS 与 mTLS 实战</h2>
+
+  <h3 id="sec-5-3-tls">TLS 1.2 vs TLS 1.3 握手优化</h3>
+  <ul>
+    <li><strong>TLS 1.3（Android 10+ 原生 Conscrypt 支持）</strong>：将完整握手从 TLS 1.2 的 <strong>2-RTT 压缩到 1-RTT</strong>，移除了 RSA 密钥交换、SHA-1、RC4、CBC 等脆弱算法，且默认开启前向保密（ECDHE）。OkHttp 4.x 的 <code>ConnectionSpec.MODERN_TLS</code> 已默认优先协商 TLS 1.3 与 TLS 1.2。</li>
+    <li><strong>低版本兼容与降级风险</strong>：若需兼容老旧 Android 5.x~7.x 并启用 TLS 1.3 或更新根证书，推荐引入 <code>org.conscrypt:conscrypt-android</code> 并通过 <code>Security.insertProviderAt(Conscrypt.newProvider(), 1)</code> 接管 SSL 引擎，性能比旧系统 OpenSSL 提升 30% 以上。</li>
+    <li><strong>生产严禁关闭明文检测</strong>：在 <code>AndroidManifest.xml</code> 配置 <code>network_security_config.xml</code> 禁止 <code>cleartextTrafficPermitted</code>，并仅在 <code>ConnectionSpec.MODERN_TLS</code> 下运行核心业务接口。</li>
+  </ul>
+
+  <h3 id="sec-5-3-pinner"><code>CertificatePinner</code> 证书锁定防中间人抓包（MITM）</h3>
+  <p>即便开启了 HTTPS，攻击者仍可在测试机/越狱机上安装 Charles/Fiddler 用户根证书实施中间人抓包。通过 OkHttp 的 <code>CertificatePinner</code> 锁定服务端证书的 <strong>SPKI（Subject Public Key Info）SHA-256 指纹</strong>，可以在 TLS 握手完成瞬间校验公钥链，任何伪造代理证书都会立刻抛出 <code>SSLPeerUnverifiedException</code>：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> CertificatePinner 防抓包与容灾双 Pin 配置</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">// ✅ 生产铁律：务必同时锁定“当前主证书公钥” + “备用/中间 CA 公钥”，防止证书到期轮换导致全网 App 瘫痪！
+val certPinner = CertificatePinner.Builder()
+    .add("api.example.com", "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=") // 当前主公钥 Pin
+    .add("api.example.com", "sha256/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=") // 备用/中间 CA Pin
+    .build()
+
+// 仅在 Release 包启用 Pinning，Debug 包保留抓包调试能力
+val client = NetworkClient.defaultClient().newBuilder()
+    .apply { if (!BuildConfig.DEBUG) certificatePinner(certPinner) }
+    .build()</code></pre>
+  </div>
+
+  <h3 id="sec-5-3-httpdns">自定义 <code>Dns</code> 接入 HttpDNS 防劫持 + 慢解析降级</h3>
+  <p>运营商 LocalDNS 存在 <strong>域名劫持、跨网调度不准、TTL 过期卡顿、IPv6 双栈 Happy Eyeballs 延迟</strong> 等顽疾。通过实现 OkHttp 的 <code>Dns</code> 接口接入 HttpDNS，并严格做好 <strong>“内存缓存 + 超时快速降级 System DNS + 合法性校验”</strong>，可将首屏 DNS 耗时降至 0~5ms：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 生产级 HttpDNS + 异常快速降级 Dns 实现</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">package com.example.app.network.dns
+
+import okhttp3.Dns
+import java.net.InetAddress
+import java.net.UnknownHostException
+
+interface HttpDnsProvider {
+    /** 优先返回内存缓存 IP（非阻塞），未命中再发起短超时异步/同步查询 */
+    fun resolveCachedOrQuery(hostname: String): List&lt;String&gt;
+}
+
+class ResilientHttpDns(
+    private val httpDns: HttpDnsProvider,
+    private val fallback: Dns = Dns.SYSTEM
+) : Dns {
+    override fun lookup(hostname: String): List&lt;InetAddress&gt; {
+        // 1. 避免对 HttpDNS 服务自身域名递归解析死循环
+        if (hostname.endsWith(".httpdns.example.net")) {
+            return fallback.lookup(hostname)
+        }
+        // 2. 尝试 HttpDNS 解析（解析出的多 IP 会直接交给 OkHttp RouteSelector 做自动容灾！）
+        val ips = runCatching { httpDns.resolveCachedOrQuery(hostname) }.getOrDefault(emptyList())
+        if (ips.isNotEmpty()) {
+            val addresses = ips.mapNotNull { ip -&gt;
+                runCatching { InetAddress.getByName(ip) }.getOrNull()
+            }
+            if (addresses.isNotEmpty()) return addresses
+        }
+        // 3. 任何异常或空列表立刻降级系统 DNS，绝不阻断业务
+        return try {
+            fallback.lookup(hostname)
+        } catch (e: Exception) {
+            throw UnknownHostException("DNS lookup failed for $hostname").apply { initCause(e) }
+        }
+    }
+}</code></pre>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-title">💡 HttpDNS 避坑提醒：SNI 与证书 Hostname 校验</div>
+    <p>切勿用“把 URL 里的域名直接字符串替换成 IP 再塞 <code>Host</code> 头”的土办法接入 HttpDNS！那样会导致 HTTPS 握手阶段 <strong>SNI（Server Name Indication）丢失</strong>，虚拟主机/CDN 返回默认错误证书，进而触发 <code>SSLPeerUnverifiedException</code> 且破坏 Cookie 域匹配。<strong>正确方式永远是实现 OkHttp 原生 <code>Dns</code> 接口</strong>，OkHttp 会自动保留原始域名用于 TLS SNI、证书 HostnameVerifier 与 HTTP/2 <code>:authority</code> 伪头！</p>
+  </div>
+
+  <h3 id="sec-5-3-mtls">双向 TLS 认证（mTLS）与 <code>okhttp-tls</code> 配置实战</h3>
+  <p>金融、政企与物联网场景常要求服务端同时校验客户端身份（Mutual TLS）。使用官方扩展库 <code>com.squareup.okhttp3:okhttp-tls</code>（<code>HandshakeCertificates</code>）可以免去手写几十行易错的 <code>KeyStore / TrustManagerFactory / SSLContext</code> 样板代码：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="lang-pill lang-kotlin">kotlin</span> 双向 mTLS 认证配置（客户端证书 + 私有 CA 信任锚）
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">import okhttp3.OkHttpClient
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import okhttp3.tls.decodeCertificatePem
+import java.security.KeyStore
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
+
+/** 方案 A：使用标准 PKCS12 (.p12) 客户端证书 + 自定义 CA 配置 mTLS */
+fun buildMtlsClient(
+    baseClient: OkHttpClient,
+    clientP12Bytes: ByteArray,
+    p12Password: CharArray,
+    serverCaPem: String
+): OkHttpClient {
+    // 1. 加载客户端私钥与证书链 (KeyManager)
+    val keyStore = KeyStore.getInstance("PKCS12").apply {
+        load(clientP12Bytes.inputStream(), p12Password)
+    }
+    val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+        init(keyStore, p12Password)
+    }
+
+    // 2. 构建信任库（保留系统公共 CA + 额外信任企业私有 CA）
+    val handshakeCerts = HandshakeCertificates.Builder()
+        .addPlatformTrustedCertificates()
+        .addTrustedCertificate(serverCaPem.decodeCertificatePem())
+        .build()
+
+    val trustManager: X509TrustManager = handshakeCerts.trustManager
+    val sslContext = SSLContext.getInstance("TLS").apply {
+        init(kmf.keyManagers, arrayOf(trustManager), null)
+    }
+
+    return baseClient.newBuilder()
+        .sslSocketFactory(sslContext.socketFactory, trustManager)
+        .build()
+}</code></pre>
+  </div>
+</section>
+
+
+        <nav class="page-pager" aria-label="章节翻页">
+  <a class="pager-card" href="./04-cache-strategy.html"><span class="pager-label">← 上一模块</span><span class="pager-title">模块四：HTTP 缓存协议与 CacheInterceptor 决策状态机源码</span></a>
+  <a class="pager-card next" href="./06-perf-pitfalls.html"><span class="pager-label">下一模块 →</span><span class="pager-title">模块六：弱网性能调优、线上 Top 18 踩坑与源码断点宝典</span></a>
+</nav>
+
+        <footer class="manual-footer">
+          <p><strong>OkHttp 4.x 详解：源码架构、协议内核与网络性能优化专家手册</strong> · <a href="../index.html" style="color:var(--accent);text-decoration:none;font-weight:700;">返回全书索引首页</a></p>
+          <p>按 <code>⌘K</code> / <code>Ctrl+K</code> 可跨全部 6 个模块实时搜索任意源码类、算法与踩坑点。</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-label="全站搜索">
+    <div class="search-dialog">
+      <div class="search-input-wrap">
+        <span>🔍</span>
+        <input id="search-input" type="text" data-hint="搜索 RealCall、Dispatcher、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、ResponseBody 泄漏..." placeholder="搜索 RealCall、Dispatcher、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、ResponseBody 泄漏..." autocomplete="off" />
+        <button id="search-close" class="icon-btn" type="button" style="height:28px;padding:0 10px;font-size:0.78rem;">ESC</button>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <button id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部">↑</button>
+
+  <script src="../assets/search-index.js"></script>
+  <script src="../assets/app.js"></script>
+  <script src="../assets/extra.js"></script>
+</body>
+</html>
