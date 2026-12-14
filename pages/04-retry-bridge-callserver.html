@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-font="md">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="深潜 RetryAndFollowUpInterceptor 的 20 次重定向/重试状态机、可恢复异常边界与跨 Host 剥离 Authorization 安全机制；剖析 BridgeInterceptor 自动补头、CookieJar 与透明 Gzip 解压陷阱；拆解 CallServerInterceptor 的 100-Continue、双工流与 Http1ExchangeCodec 读写报文源码。" />
+  <title>第 4 章：RetryAndFollowUp 容灾重试、Bridge 协议补全与 CallServer 编解码 · OkHttp 4.x 深度指南</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+</head>
+<body data-base=".." data-book-id="android-okhttp-manual" data-chapter-slug="04-retry-bridge-callserver.html" data-chapter-title="第 4 章：RetryAndFollowUp 容灾重试、Bridge 协议补全与 CallServer 编解码">
+  <div id="reading-progress" aria-hidden="true"></div>
+
+  <header class="top-header">
+    <div class="header-left">
+      <button id="menu-btn" class="menu-btn" aria-label="打开书目导航">☰</button>
+      <a class="brand" href="../index.html">
+        <span>OkHttp 4.x 深度指南</span>
+        <span class="brand-badge">4.12.x 电子书版</span>
+      </a>
+      <span class="header-chapter-pill">第 04 / 10 章 · 重试、桥接与编解码</span>
+    </div>
+    <div class="header-right">
+      <button id="search-trigger" class="search-trigger" type="button" aria-label="全书搜索">
+        <span>🔍 <span class="search-text">全书搜索源码 / 踩坑...</span></span>
+        <span class="search-kbd">⌘K</span>
+      </button>
+      <button id="font-toggle" class="icon-btn" type="button" aria-label="调整字号">字号 A</button>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换主题">🌙 暗黑</button>
+    </div>
+  </header>
+
+  <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+  <div class="layout" id="top">
+    <aside id="sidebar" class="sidebar" aria-label="全书目录与本章大纲">
+      <div class="book-progress-bar">
+        <span>📚 阅读进度</span>
+        <strong id="book-progress-text" data-total="10">已读 0 / 10 章</strong>
+      </div>
+      <ul class="module-nav-list" style="margin-bottom:10px;padding-bottom:8px;"><li><a class="module-nav-link" href="../index.html"><span class="mod-num">📖</span><span>返回电子书封面与总目录</span></a></li></ul>
+      <details class="sidebar-part" open><summary>第一篇：核心架构、调度器与拦截器责任链</summary><ul><li data-track-slug="01-architecture-eventlistener.html"><a class="module-nav-link " href="./01-architecture-eventlistener.html"><span class="mod-num">01</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">架构与 EventListener</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="02-dispatcher-concurrency.html"><a class="module-nav-link " href="./02-dispatcher-concurrency.html"><span class="mod-num">02</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Dispatcher 并发调度</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="03-interceptor-chain-builtin.html"><a class="module-nav-link " href="./03-interceptor-chain-builtin.html"><span class="mod-num">03</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">洋葱责任链与拦截器</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第二篇：连接池、HTTP/2、缓存与 Okio 零拷贝内核</summary><ul><li data-track-slug="04-retry-bridge-callserver.html"><a class="module-nav-link current" href="./04-retry-bridge-callserver.html"><span class="mod-num">04</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">重试、桥接与编解码</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="05-connection-pool-finder.html"><a class="module-nav-link " href="./05-connection-pool-finder.html"><span class="mod-num">05</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">寻址与连接池内核</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="06-http2-multiplexing.html"><a class="module-nav-link " href="./06-http2-multiplexing.html"><span class="mod-num">06</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP/2 多路复用引擎</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="07-http-cache-disklru.html"><a class="module-nav-link " href="./07-http-cache-disklru.html"><span class="mod-num">07</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP 缓存与 DiskLru</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="08-okio-zerocopy-timeout.html"><a class="module-nav-link " href="./08-okio-zerocopy-timeout.html"><span class="mod-num">08</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Okio 零拷贝与看门狗</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第三篇：网络安全、弱网调优与线上排障宝典</summary><ul><li data-track-slug="09-tls-httpdns-auth-progress.html"><a class="module-nav-link " href="./09-tls-httpdns-auth-progress.html"><span class="mod-num">09</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">安全、HttpDNS 与鉴权</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="10-perf-pitfalls-appendix.html"><a class="module-nav-link " href="./10-perf-pitfalls-appendix.html"><span class="mod-num">10</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">排障、Top 18 与源码索引</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <div class="sidebar-section-title" style="margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;">
+        <span>本章大纲</span>
+        <span>约 20 分钟</span>
+      </div>
+      <ul class="toc-list">
+        <li><a class="toc-link level-h2" href="#sec-4-1">4.1 RetryAndFollowUpInterceptor：20 次容灾重试与重定向状态机</a></li>
+        <li><a class="toc-link level-h3" href="#sec-4-1-recover">源码精读：isRecoverable() 的安全边界与幂等保护</a></li>
+        <li><a class="toc-link level-h2" href="#sec-4-2">4.2 BridgeInterceptor：协议头补全、Cookie 桥接与透明 Gzip 解压陷阱</a></li>
+        <li><a class="toc-link level-h2" href="#sec-4-3">4.3 CallServerInterceptor 与 Http1ExchangeCodec 编解码内核</a></li>
+        <li><a class="toc-link level-h3" href="#sec-4-3-callserver">CallServerInterceptor 的 5 步核心协议交互</a></li>
+        <li><a class="toc-link level-h3" href="#sec-4-3-http1codec">Http1ExchangeCodec 如何界定 HTTP/1.1 报文边界与连接归还？</a></li>
+      </ul>
+    </aside>
+
+    <main class="main-content">
+      <div class="content-container">
+        <div class="breadcrumb">
+          <a href="../index.html">📖 全书封面</a>
+          <span>/</span>
+          <span>第 04 章 · 重试、桥接与编解码</span>
+          <span>·</span>
+          <span class="read-time-pill">预计阅读 20 分钟</span>
+        </div>
+
+        <section class="hero module-hero">
+          <div class="hero-tags">
+            <span class="hero-tag">第二篇 · 第 4 章</span>
+            <span class="hero-tag">OkHttp 4.12.x 源码基准</span><span class="hero-tag">Kotlin 工程实战</span>
+          </div>
+          <h1>第 4 章：RetryAndFollowUp 容灾重试、Bridge 协议补全与 CallServer 编解码</h1>
+          <p class="hero-desc">深潜 RetryAndFollowUpInterceptor 的 20 次重定向/重试状态机、可恢复异常边界与跨 Host 剥离 Authorization 安全机制；剖析 BridgeInterceptor 自动补头、CookieJar 与透明 Gzip 解压陷阱；拆解 CallServerInterceptor 的 100-Continue、双工流与 Http1ExchangeCodec 读写报文源码。</p>
+        </section>
+
+<div class="callout note">
+  <div class="callout-title">🎯 本章核心问题（带着问题读源码）</div>
+  <ol>
+    <li>网络抖动触发 <code>SocketTimeoutException</code> 或 <code>SSLHandshakeException</code> 时，<code>RetryAndFollowUpInterceptor</code> 哪些情况会自动重试、哪些情况绝不重试？为什么跨域名 302 重定向不会泄漏你的 <code>Authorization</code> Token？</li>
+    <li>为什么自己手动加了 <code>Accept-Encoding: gzip</code> 请求头反而拿到一堆压缩乱码导致 JSON 解析崩溃？<code>BridgeInterceptor</code> 的透明解压为何会把 <code>contentLength()</code> 抹成 <code>-1</code>？</li>
+    <li>上传 50MB 大视频前如何利用 <code>Expect: 100-continue</code> 让服务端先验权再传 Body？<code>CallServerInterceptor</code> 又是如何通过 <code>Exchange</code> 屏蔽 HTTP/1.1 与 HTTP/2 编解码差异的？</li>
+    <li>HTTP/1.1 的 <code>Content-Length</code> 固定长度流与 <code>Transfer-Encoding: chunked</code> 分块流，在 <code>Http1ExchangeCodec</code> 中分别是如何界定响应结束并把 TCP 连接安全归还池中的？</li>
+  </ol>
+</div>
+
+<section class="doc-section" id="sec-4-1">
+  <h2>4.1 <code>RetryAndFollowUpInterceptor</code>：20 次容灾重试与重定向状态机</h2>
+  <p><code>RetryAndFollowUpInterceptor</code> 是内置责任链的第一道关卡。它内部维护一个 <code>while (true)</code> 循环，核心承担两大高可用职责：① <strong>异常恢复（<code>recover()</code>）</strong>：建连或收发发生可恢复网络异常时自动切换备选路由重试；② <strong>协议追问（<code>followUpRequest()</code>）</strong>：面对 <code>301/302/307/308</code> 重定向、<code>401/407</code> 鉴权质询、<code>408/503</code> 临时超时自动构造后续请求继续下钻，上限为 <strong><code>MAX_FOLLOW_UPS = 20</code></strong>。</p>
+
+  <div class="diagram-card">
+    <svg viewBox="0 0 920 430" width="920" height="430" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OkHttp RetryAndFollowUpInterceptor 20次重试与重定向状态机流程图">
+      <defs>
+        <marker id="r-sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+        </marker>
+        <marker id="r-em" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+        </marker>
+        <marker id="r-amb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+        </marker>
+        <marker id="r-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="920" height="430" rx="14" fill="#0f172a"/>
+      <text x="460" y="28" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700" font-family="system-ui, sans-serif">RetryAndFollowUpInterceptor 状态机（异常恢复 recover + 20 次 followUp 循环）</text>
+
+      <!-- Loop Entry -->
+      <rect x="34" y="54" width="220" height="58" rx="8" fill="#1e3a5f" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="144" y="77" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">while (true) 入口</text>
+      <text x="144" y="96" text-anchor="middle" fill="#93c5fd" font-size="10" font-family="monospace">enterNetworkInterceptorExchange()</text>
+
+      <!-- Proceed -->
+      <rect x="316" y="54" width="240" height="58" rx="8" fill="#312e81" stroke="#8b5cf6" stroke-width="1.5"/>
+      <text x="436" y="77" text-anchor="middle" fill="#e0e7ff" font-size="12" font-weight="700">realChain.proceed(request)</text>
+      <text x="436" y="96" text-anchor="middle" fill="#c4b5fd" font-size="10">Bridge → Cache → Connect → CallServer</text>
+
+      <line x1="254" y1="83" x2="314" y2="83" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#r-sky)"/>
+
+      <!-- Exception Path (Down from Proceed) -->
+      <line x1="436" y1="112" x2="436" y2="162" stroke="#f87171" stroke-width="1.8" marker-end="url(#r-red)"/>
+      <text x="536" y="142" fill="#fca5a5" font-size="10.5" font-weight="700">抛出 RouteException / IOException</text>
+
+      <!-- recover() Box -->
+      <rect x="268" y="164" width="336" height="114" rx="9" fill="#4c0519" stroke="#f43f5e" stroke-width="1.4"/>
+      <text x="436" y="186" text-anchor="middle" fill="#ffe4e6" font-size="12" font-weight="700">recover(e, call, request, requestSendStarted)</text>
+      <text x="284" y="207" fill="#fda4af" font-size="10.2">① client.retryOnConnectionFailure == true</text>
+      <text x="284" y="224" fill="#fda4af" font-size="10.2">② 若已发包，RequestBody.isOneShot() 必须为 false</text>
+      <text x="284" y="241" fill="#fda4af" font-size="10.2">③ 非致命异常（排除 Protocol/SSLHandshake/PeerUnverified）</text>
+      <text x="284" y="258" fill="#fda4af" font-size="10.2">④ ExchangeFinder.retryAfterFailure() 尚有备选 IP/路由</text>
+
+      <!-- Recover YES loop back left -->
+      <path d="M 268 221 L 144 221 L 144 114" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#r-amb)"/>
+      <text x="196" y="212" text-anchor="middle" fill="#fde68a" font-size="10" font-weight="700">全部满足 → 切 IP 重试</text>
+      <text x="196" y="236" text-anchor="middle" fill="#94a3b8" font-size="9.5">记入 suppressed 异常链</text>
+
+      <!-- Recover NO throw -->
+      <line x1="436" y1="278" x2="436" y2="334" stroke="#f87171" stroke-width="1.8" marker-end="url(#r-red)"/>
+      <text x="518" y="312" fill="#fca5a5" font-size="10">任一不满足 → 抛出异常</text>
+      <rect x="304" y="336" width="264" height="44" rx="8" fill="#1e293b" stroke="#f87171"/>
+      <text x="436" y="362" text-anchor="middle" fill="#fca5a5" font-size="11.5" font-weight="700">终止调用，触发 onFailure(e)</text>
+
+      <!-- Success Path (Right from Proceed) -->
+      <line x1="556" y1="83" x2="626" y2="83" stroke="#34d399" stroke-width="1.8" marker-end="url(#r-em)"/>
+      <text x="590" y="74" text-anchor="middle" fill="#6ee7b7" font-size="10">拿到响应</text>
+
+      <!-- followUpRequest() Box -->
+      <rect x="628" y="48" width="266" height="176" rx="9" fill="#172033" stroke="#fbbf24" stroke-width="1.5"/>
+      <text x="761" y="70" text-anchor="middle" fill="#fcd34d" font-size="12" font-weight="700">followUpRequest(response)</text>
+      <text x="642" y="92" fill="#e2e8f0" font-size="10.2">• 401/407 → authenticator 刷新凭证</text>
+      <text x="642" y="111" fill="#e2e8f0" font-size="10.2">• 301/302/303/307/308 → 跟随 Location</text>
+      <text x="642" y="128" fill="#fbbf24" font-size="9.8">  (跨 Host 自动剥离 Authorization!)</text>
+      <text x="642" y="147" fill="#e2e8f0" font-size="10.2">• 408 / 503(Retry-After:0) → 重放请求</text>
+      <text x="642" y="166" fill="#e2e8f0" font-size="10.2">• 计数 ++followUpCount &gt; 20 →</text>
+      <text x="642" y="182" fill="#fca5a5" font-size="9.8" font-family="monospace">  throw ProtocolException("Too many")</text>
+      <text x="642" y="206" fill="#34d399" font-size="10.2" font-weight="700">• 其他码 (200/404/500) → 返回 null</text>
+
+      <!-- FollowUp == null -> Return final response -->
+      <line x1="761" y1="224" x2="761" y2="334" stroke="#34d399" stroke-width="2" marker-end="url(#r-em)"/>
+      <text x="828" y="282" text-anchor="middle" fill="#6ee7b7" font-size="10.5" font-weight="700">followUp == null</text>
+      <rect x="634" y="336" width="254" height="58" rx="8" fill="#064e3b" stroke="#10b981" stroke-width="1.5"/>
+      <text x="761" y="360" text-anchor="middle" fill="#a7f3d0" font-size="12" font-weight="700">直接返回最终 Response</text>
+      <text x="761" y="379" text-anchor="middle" fill="#6ee7b7" font-size="10">挂载 priorResponse 链表供上层溯源</text>
+
+      <!-- FollowUp != null -> Loop back bottom-left to entry -->
+      <path d="M 628 196 L 614 196 L 614 408 L 80 408 L 80 114" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="6 3" marker-end="url(#r-sky)"/>
+      <text x="235" y="400" text-anchor="middle" fill="#7dd3fc" font-size="10.2" font-weight="700">followUp != null（&lt;= 20 次）：关闭旧 Body，带着新 Request 再次进入循环！</text>
+    </svg>
+    <div class="diagram-caption">图 4-1：RetryAndFollowUpInterceptor 故障恢复判定、跨 Host 剥离凭据与 20 次追问循环状态机</div>
+  </div>
+
+  <h3 id="sec-4-1-recover">源码精读：<code>isRecoverable()</code> 的安全边界与幂等保护</h3>
+  <p>自动重试是一把双刃剑——对“还没发出字节的 TCP 建连失败”重试绝对安全；但如果一个“支付扣款 POST”请求已经发到服务端、只是读回包超时，盲目自动重试就会导致<strong>重复扣款事故</strong>！看看 OkHttp 4.12.x 如何通过 <code>requestSendStarted</code> 精准划定安全红线：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> okhttp3/internal/http/RetryAndFollowUpInterceptor.kt (核心安全边界源码)</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">private fun isRecoverable(e: IOException, requestSendStarted: Boolean): Boolean {
+  // 1. 协议违例（如响应格式非法、Chunked 损坏）：重试必再错，直接放弃
+  if (e is ProtocolException) return false
+
+  // 2. 超时异常：只有在【尚未发出请求】阶段（即连接超时/连接池探活超时）才允许换 IP 重试！
+  //    如果请求已经发出去后发生 SocketTimeoutException（读超时），严禁重试防重复提交！
+  if (e is InterruptedIOException) {
+    return e is SocketTimeoutException &amp;&amp; !requestSendStarted
+  }
+
+  // 3. TLS 握手阶段证书校验失败（如中间人攻击/自签名证书非法）：安全原因绝不重试
+  if (e is SSLHandshakeException) {
+    if (e.cause is CertificateException) return false
+  }
+  // 4. 证书域名不匹配 / CertificatePinner 校验失败：绝不重试
+  if (e is SSLPeerUnverifiedException) return false
+
+  // 5. 其他 IO 异常（如复用半开连接被对端 RST、ConnectionShutdownException）允许切换路由重试
+  return true
+}
+
+// 重定向构造新请求时的关键安全与语义细节（buildRedirectRequest）
+// • 307/308 严格保持原请求方法与 Body（POST 依然发 POST）
+// • 301/302/303 若原方法非 GET/HEAD，按浏览器历史习惯转为 GET 并剥离原 RequestBody
+// • 跨 Host 重定向（!userResponse.request.url.canReuseConnectionFor(url)）：
+//   自动执行 requestBuilder.removeHeader("Authorization")，彻底防止敏感 Token 泄露给第三方域名！</code></pre>
+  </div>
+
+  <div class="callout warn">
+    <div class="callout-title">⚠️ 工程提醒：为什么非幂等支付 POST 仍可能被自动重试？</div>
+    <p>注意上面第 5 条：如果客户端复用了连接池里一条已经被网关静默回收的半开 TCP 连接，刚把 POST 请求发出去就收到对端返回的 <code>RST</code>（抛出 <code>ConnectionResetException</code>，非 <code>SocketTimeoutException</code>），只要你的 <code>RequestBody.isOneShot() == false</code>（普通 JSON <code>String.toRequestBody()</code> 默认都是 <code>false</code>），OkHttp 是<strong>会触发静默重试</strong>的！因此涉及资金扣款、下单等核心写接口，<strong>服务端必须基于客户端生成的 <code>Idempotency-Key</code>（幂等键）做防重，切不可把幂等安全完全寄托在客户端不重试上！</strong></p>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-4-2">
+  <h2>4.2 <code>BridgeInterceptor</code>：协议头补全、Cookie 桥接与透明 Gzip 解压陷阱</h2>
+  <p>开发者构造一个 <code>Request.Builder().url("https://api.example.com/user").build()</code> 时，只写了短短一行 URL，并没有写 <code>Host</code>、<code>Connection</code>、<code>Accept-Encoding</code>、<code>Content-Length</code> 或 <code>Cookie</code>。正是 <code>BridgeInterceptor</code> 默默把“简陋的应用层请求”翻译成“完全符合 RFC 规范的线上 HTTP 报文”，并在回溯时把原始压缩响应还原给业务层。</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> okhttp3/internal/http/BridgeInterceptor.kt (4.12.x 完整核心逻辑)</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">override fun intercept(chain: Interceptor.Chain): Response {
+  val userRequest = chain.request()
+  val requestBuilder = userRequest.newBuilder()
+
+  // ① 根据 RequestBody 补全 Content-Type 与传输长度头
+  val body = userRequest.body
+  if (body != null) {
+    body.contentType()?.let { requestBuilder.header("Content-Type", it.toString()) }
+    val contentLength = body.contentLength()
+    if (contentLength != -1L) {
+      requestBuilder.header("Content-Length", contentLength.toString())
+      requestBuilder.removeHeader("Transfer-Encoding")
+    } else {
+      // 长度未知（如流式上传）自动切为分块传输编码
+      requestBuilder.header("Transfer-Encoding", "chunked")
+      requestBuilder.removeHeader("Content-Length")
+    }
+  }
+
+  // ② 补全 HTTP/1.1 必填头 Host、默认长连接与默认 User-Agent
+  if (userRequest.header("Host") == null) {
+    requestBuilder.header("Host", userRequest.url.toHostHeader())
+  }
+  if (userRequest.header("Connection") == null) {
+    requestBuilder.header("Connection", "Keep-Alive")
+  }
+
+  // ③ 极其关键的透明 Gzip 协商开关！
+  var transparentGzip = false
+  if (userRequest.header("Accept-Encoding") == null &amp;&amp; userRequest.header("Range") == null) {
+    transparentGzip = true
+    requestBuilder.header("Accept-Encoding", "gzip")
+  }
+
+  // ④ 从用户配置的 CookieJar 加载匹配当前域名/路径的 Cookie
+  val cookies = cookieJar.loadForRequest(userRequest.url)
+  if (cookies.isNotEmpty()) {
+    requestBuilder.header("Cookie", cookieHeader(cookies))
+  }
+  if (userRequest.header("User-Agent") == null) {
+    requestBuilder.header("User-Agent", userAgent) // 如 "okhttp/4.12.0"
+  }
+
+  // 向下游继续推进（进入 Cache → Connect → CallServer）
+  val networkResponse = chain.proceed(requestBuilder.build())
+
+  // ⑤ 回溯阶段：保存服务端下发的 Set-Cookie
+  cookieJar.receiveHeaders(userRequest.url, networkResponse.headers)
+
+  val responseBuilder = networkResponse.newBuilder().request(userRequest)
+
+  // ⑥ 只有 transparentGzip == true 且响应确为 gzip 时，才包装 GzipSource 透明解压！
+  if (transparentGzip &amp;&amp;
+    "gzip".equals(networkResponse.header("Content-Encoding"), ignoreCase = true) &amp;&amp;
+    networkResponse.promisesBody()) {
+    val responseBody = networkResponse.body
+    if (responseBody != null) {
+      val gzipSource = GzipSource(responseBody.source())
+      // ⚠️ 移除 Content-Encoding 与 Content-Length（压缩前长度 != 解压后长度）
+      val strippedHeaders = networkResponse.headers.newBuilder()
+        .removeAll("Content-Encoding")
+        .removeAll("Content-Length")
+        .build()
+      responseBuilder.headers(strippedHeaders)
+      val contentType = networkResponse.header("Content-Type")
+      // 解压流未知总长，contentLength 明确传入 -1L！
+      responseBuilder.body(RealResponseBody(contentType, -1L, gzipSource.buffer()))
+    }
+  }
+  return responseBuilder.build()
+}</code></pre>
+  </div>
+
+  <div class="callout source">
+    <div class="callout-title">🔍 一次看懂两个经典线上疑案的源码真相</div>
+    <ul>
+      <li><strong>疑案 A：手动加了 <code>Accept-Encoding: gzip</code> 为何拿到一堆二进制乱码？</strong><br>因为第 ③ 步判断 <code>userRequest.header("Accept-Encoding") == null</code> 为 <code>false</code>，导致 <code>transparentGzip = false</code>！OkHttp 以为调用方要自己手工解压，直接把原始 Gzip 压缩流原封不动交给了 Gson，瞬间抛出 <code>MalformedJsonException</code>。</li>
+      <li><strong>疑案 B：为什么下载进度条里 <code>response.body.contentLength()</code> 总是 <code>-1</code>？</strong><br>因为第 ⑥ 步透明解压后删掉了 <code>Content-Length</code> 并将新 <code>RealResponseBody</code> 长度置为 <code>-1L</code>！解法有两个：① 把进度监听挂在 <strong><code>addNetworkInterceptor()</code></strong>（位于 <code>BridgeInterceptor</code> 之前，可拿到压缩前的真实字节总数）；② 对已压缩的二进制大文件（如 APK/MP4/PNG）显式传 <code>Accept-Encoding: identity</code> 避免无意义的二次 Gzip。</li>
+    </ul>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-4-3">
+  <h2>4.3 <code>CallServerInterceptor</code> 与 <code>Http1ExchangeCodec</code> 编解码内核</h2>
+  <p>走完所有前置拦截器后，请求终于抵达责任链的终点站——<code>CallServerInterceptor</code>。它不再调用 <code>chain.proceed()</code>，而是直接操作由 <code>ConnectInterceptor</code> 注入的 <code>Exchange</code>（内部持有 <code>ExchangeCodec</code> 接口，按协商协议分别实现为 <code>Http1ExchangeCodec</code> 与 <code>Http2ExchangeCodec</code>）。</p>
+
+  <h3 id="sec-4-3-callserver"><code>CallServerInterceptor</code> 的 5 步核心协议交互</h3>
+  <ol>
+    <li><strong>发送请求行与请求头</strong>：调用 <code>exchange.writeRequestHeaders(request)</code> 写入 Socket 缓冲。</li>
+    <li><strong><code>Expect: 100-continue</code> 探路机制（大文件上传神器）</strong>：如果请求带有 <code>RequestBody</code> 且 Header 包含 <code>Expect: 100-continue</code>，<code>CallServerInterceptor</code> 会先 <code>flushRequest()</code> 把头发出，然后停下来等待服务端回复：
+      <ul>
+        <li>若服务端同意接收，返回 <code>100 Continue</code>，客户端再开始发送几十 MB 的 <code>RequestBody</code>；</li>
+        <li>若服务端直接拒收（如 Token 过期返回 <code>401</code> 或文件过大返回 <code>413 Payload Too Large</code>），客户端省去了上传整份大文件的全部上行流量，直接拿到错误响应！</li>
+      </ul>
+    </li>
+    <li><strong>双工流（<code>isDuplex()</code>）vs 常规单工流</strong>：HTTP/2 支持双向流式传输（<code>RequestBody.isDuplex() == true</code>），此时客户端无需等 Body 写完即可立刻读取服务端响应；常规单工请求则把 <code>RequestBody</code> 全部写入 <code>exchange.createRequestBody()</code> 并关闭请求流，最后调用 <code>exchange.finishRequest()</code> 刷新缓冲区。</li>
+    <li><strong>读取响应状态行与响应头</strong>：调用 <code>exchange.readResponseHeaders(expectContinue = false)</code>。若读到的是 <code>100 Continue</code> 中间状态，继续循环读下一组真正的最终响应头；同时记录 <code>sentRequestAtMillis</code> 与 <code>receivedResponseAtMillis</code>（供 <code>CacheStrategy</code> 精确计算缓存年龄 <code>age</code>）。</li>
+    <li><strong>校验 RFC 协议合法性并包装流式 Body</strong>：如果响应头含 <code>Connection: close</code> 则标记 <code>exchange.noNewExchangesOnConnection()</code> 禁止后续复用；如果状态码是 <code>204 No Content</code> 或 <code>205 Reset Content</code> 却携带 <code>contentLength &gt; 0</code>，严格抛 <code>ProtocolException</code>；最后用 <code>exchange.openResponseBody(response)</code> 返回延迟拉取的流式 <code>ResponseBody</code>。</li>
+  </ol>
+
+  <h3 id="sec-4-3-http1codec"><code>Http1ExchangeCodec</code> 如何界定 HTTP/1.1 报文边界与连接归还？</h3>
+  <p>在 HTTP/1.1 Keep-Alive 长连接上，多份请求和响应紧紧挨在同一条 TCP 字节流里。OkHttp 必须极其精确地知道“上一条响应的最后一个字节在哪里结束”，才能把干净的连接安全归还 <code>RealConnectionPool</code>。<code>Http1ExchangeCodec</code> 根据响应头选用 3 种不同的 Okio <code>Source</code> 实现：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>响应边界类型</th>
+          <th>对应 Source 实现类</th>
+          <th>结束判定方式</th>
+          <th>能否 Keep-Alive 复用连接</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>定长响应</strong><br>（含 <code>Content-Length: N</code>）</td>
+          <td><code>FixedLengthSource</code></td>
+          <td>内部计数器 <code>bytesRemaining</code> 严格递减至 <code>0</code> 时调用 <code>responseBodyComplete()</code> 归还连接。</td>
+          <td>✅ 可复用（若中途未读完就 <code>close()</code>，会尝试排空最多 100ms，排不空则标记断连）。</td>
+        </tr>
+        <tr>
+          <td><strong>分块传输</strong><br>（含 <code>Transfer-Encoding: chunked</code>）</td>
+          <td><code>ChunkedSource</code></td>
+          <td>逐块读取十六进制块长 <code>&lt;hex&gt;\r\n&lt;data&gt;\r\n</code>，读到终止块 <code>0\r\n</code> 及尾部 Trailers 后归还连接。</td>
+          <td>✅ 可复用（适合服务端动态流式输出 JSON 或大文件）。</td>
+        </tr>
+        <tr>
+          <td><strong>无长度声明</strong><br>（既无 Length 也无 Chunked）</td>
+          <td><code>UnknownLengthSource</code></td>
+          <td>一直读到服务端主动关闭 TCP 发送 <code>FIN</code>（返回 <code>-1L</code> EOF）。</td>
+          <td>❌ <strong>不可复用</strong>，强制置 <code>noNewExchanges()</code>，读完直接销毁物理 Socket。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="callout tip">
+  <div class="callout-title">✅ 本章核心速记 / 实践检查清单</div>
+  <ul>
+    <li><strong>重试边界</strong>：<code>RetryAndFollowUp</code> 仅在建连超时或可恢复路由异常时重试，读超时不重试；涉及支付/下单的非幂等接口务必由服务端基于幂等键防重，且不可重读的流式 <code>RequestBody</code> 必须重写 <code>isOneShot() = true</code>。</li>
+    <li><strong>重定向安全</strong>：默认最多追问 20 次；跨 Host 重定向会自动剥离 <code>Authorization</code> 头防止 Token 外泄。</li>
+    <li><strong>Gzip 铁律</strong>：永远不要手工塞 <code>Accept-Encoding: gzip</code>；需要真实下载总长度时，将进度监听挂在 <code>NetworkInterceptor</code> 或为二进制资源显式设 <code>Accept-Encoding: identity</code>。</li>
+    <li><strong>编解码边界</strong>：大文件上传可利用 <code>Expect: 100-continue</code> 预检鉴权；HTTP/1.1 响应必须携带 <code>Content-Length</code> 或 <code>Transfer-Encoding: chunked</code> 才能实现长连接复用。</li>
+  </ul>
+</div>
+
+
+        <nav class="page-pager" aria-label="章节翻页">
+  <a class="pager-card" href="./03-interceptor-chain-builtin.html"><span class="pager-label">← 上一章</span><span class="pager-title">第 3 章：RealInterceptorChain 洋葱责任链与五大内置拦截器全景</span></a>
+  <a class="pager-card next" href="./05-connection-pool-finder.html"><span class="pager-label">下一章 →</span><span class="pager-title">第 5 章：ExchangeFinder 五级寻址与 RealConnectionPool 泄漏检测内核</span></a>
+</nav>
+
+        <footer class="manual-footer">
+          <p><strong>OkHttp 4.x 权威指南：源码架构、协议内核与性能调优</strong> · <a href="../index.html" style="color:var(--accent);text-decoration:none;font-weight:700;">返回电子书封面与总目录</a></p>
+          <p>按 <code>⌘K</code> / <code>Ctrl+K</code> 可跨全书 10 章实时检索源码类名、架构图与踩坑点。</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-label="全书搜索">
+    <div class="search-dialog">
+      <div class="search-input-wrap">
+        <span>🔍</span>
+        <input id="search-input" type="text" data-hint="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." placeholder="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." autocomplete="off" />
+        <button id="search-close" class="icon-btn" type="button" style="height:28px;padding:0 10px;font-size:0.78rem;">ESC</button>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <button id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部">↑</button>
+
+  <script src="../assets/search-index.js"></script>
+  <script src="../assets/app.js"></script>
+  <script src="../assets/extra.js"></script>
+</body>
+</html>

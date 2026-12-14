@@ -1,24 +1,27 @@
 /* ==========================================================================
-   Generic Multi-Page Technical Handbook Runtime (Zero External CDN)
-   Supports: Theme toggle, Drawer, ScrollSpy, Progress Bar, Syntax Highlight,
-             Copy Button, Cross-Page Cmd+K Search, Category Pitfall Filter
+   Generic Multi-Page Technical E-Book Runtime v2.0 (Zero External CDN)
+   Supports: Theme toggle, Font size A-/A+, Per-book Reading Progress & Resume,
+             Collapsible Multi-Part Sidebar, ScrollSpy, Progress Bar, Syntax
+             Highlight, Copy Button, Cross-Book Cmd+K Search, Pitfall Filter
    ========================================================================== */
 (function () {
   "use strict";
 
   const root = document.documentElement;
   const basePath = document.body.getAttribute("data-base") || ".";
-  const storageKey = "tech-handbook-theme";
+  const bookId = document.body.getAttribute("data-book-id") || "default-book";
+  const currentSlug = document.body.getAttribute("data-chapter-slug") || "";
+  const currentTitle = document.body.getAttribute("data-chapter-title") || "";
 
   // 1. Theme Toggle
   const themeBtn = document.getElementById("theme-toggle");
-  const savedTheme = localStorage.getItem(storageKey);
+  const savedTheme = localStorage.getItem("tech-handbook-theme");
   const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
   const initialTheme = savedTheme || (prefersDark ? "dark" : "light");
 
   function applyTheme(theme) {
     root.setAttribute("data-theme", theme);
-    localStorage.setItem(storageKey, theme);
+    localStorage.setItem("tech-handbook-theme", theme);
     if (themeBtn) themeBtn.innerHTML = theme === "dark" ? "☀️ 明亮" : "🌙 暗黑";
   }
   applyTheme(initialTheme);
@@ -28,7 +31,73 @@
     });
   }
 
-  // 2. Mobile Sidebar Drawer
+  // 2. Font Size Switcher (sm / md / lg)
+  const fontSizes = ["sm", "md", "lg"];
+  const fontLabels = { sm: "A-", md: "A", lg: "A+" };
+  const fontBtn = document.getElementById("font-toggle");
+  let currentFont = localStorage.getItem("tech-handbook-font") || "md";
+  if (!fontSizes.includes(currentFont)) currentFont = "md";
+
+  function applyFont(sz) {
+    currentFont = sz;
+    root.setAttribute("data-font", sz);
+    localStorage.setItem("tech-handbook-font", sz);
+    if (fontBtn) fontBtn.textContent = "字号 " + fontLabels[sz];
+  }
+  applyFont(currentFont);
+  if (fontBtn) {
+    fontBtn.addEventListener("click", function () {
+      const next = fontSizes[(fontSizes.indexOf(currentFont) + 1) % fontSizes.length];
+      applyFont(next);
+    });
+  }
+
+  // 3. Per-Book Reading Progress & Resume Reading
+  const progressKey = "tech-ebook-progress:" + bookId;
+  function loadProgress() {
+    try {
+      return JSON.parse(localStorage.getItem(progressKey) || "{}") || {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function saveProgress(data) {
+    try { localStorage.setItem(progressKey, JSON.stringify(data)); } catch (e) {}
+  }
+
+  const prog = loadProgress();
+  if (!Array.isArray(prog.visited)) prog.visited = [];
+  if (currentSlug) {
+    if (!prog.visited.includes(currentSlug)) prog.visited.push(currentSlug);
+    prog.lastSlug = currentSlug;
+    prog.lastTitle = currentTitle || currentSlug;
+    saveProgress(prog);
+  }
+
+  // Mark visited chapters across sidebar & cover cards
+  document.querySelectorAll("[data-track-slug]").forEach(function (el) {
+    const slug = el.getAttribute("data-track-slug");
+    if (prog.visited.includes(slug)) el.classList.add("is-read");
+  });
+
+  // Update sidebar progress indicator if present
+  const progLabel = document.getElementById("book-progress-text");
+  if (progLabel) {
+    const total = Number(progLabel.getAttribute("data-total") || 0);
+    if (total > 0) {
+      progLabel.textContent = "已读 " + prog.visited.length + " / " + total + " 章";
+    }
+  }
+
+  // Update portal Resume Reading CTA if present
+  const resumeBtn = document.getElementById("resume-reading-btn");
+  if (resumeBtn && prog.lastSlug) {
+    resumeBtn.href = "./pages/" + prog.lastSlug;
+    resumeBtn.textContent = "▶ 继续阅读：" + (prog.lastTitle || prog.lastSlug);
+    resumeBtn.style.display = "inline-flex";
+  }
+
+  // 4. Mobile Sidebar Drawer
   const menuBtn = document.getElementById("menu-btn");
   const sidebar = document.getElementById("sidebar");
   const overlay = document.getElementById("sidebar-overlay");
@@ -50,7 +119,7 @@
     });
   });
 
-  // 3. Reading Progress, Back-to-Top & ScrollSpy
+  // 5. Reading Progress Bar, Back-to-Top & ScrollSpy
   const progressBar = document.getElementById("reading-progress");
   const backToTop = document.getElementById("back-to-top");
   const tocLinks = Array.from(document.querySelectorAll(".toc-list a[href^='#']"));
@@ -92,7 +161,7 @@
     });
   }
 
-  // 4. Single-Pass Syntax Highlighter
+  // 6. Single-Pass Syntax Highlighter
   function escapeHtml(str) {
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
@@ -106,7 +175,8 @@
     "float", "double", "byte", "char", "extends", "implements", "abstract",
     "companion", "data", "sealed", "lateinit", "suspend", "inline", "reified",
     "is", "as", "in", "by", "init", "constructor", "enum", "break", "continue",
-    "throws", "instanceof", "const", "open", "def", "function", "let", "async", "await"
+    "throws", "instanceof", "const", "open", "def", "function", "let", "async", "await",
+    "crossinline", "noinline", "operator", "infix", "tailrec", "value"
   ]);
   const KW_GROOVY = new Set([
     "plugins", "android", "dependencies", "implementation", "kapt", "annotationProcessor",
@@ -172,10 +242,9 @@
     codeEl.innerHTML = highlightCode(raw, lang);
   });
 
-  // Expose helper for per-project extra.js widgets
   window.HandbookUI = { highlightCode: highlightCode, escapeHtml: escapeHtml };
 
-  // 5. Copy Code Button
+  // 7. Copy Code Button
   document.querySelectorAll(".copy-btn").forEach(function (btn) {
     btn.addEventListener("click", function () {
       const block = btn.closest(".code-block");
@@ -200,7 +269,7 @@
     });
   });
 
-  // 6. Cross-Page Full-Text Search
+  // 8. Cross-Book Full-Text Search
   const searchModal = document.getElementById("search-modal");
   const searchTrigger = document.getElementById("search-trigger");
   const searchInput = document.getElementById("search-input");
@@ -221,7 +290,7 @@
   function renderSearch(query) {
     const q = query.trim().toLowerCase();
     const idxData = window.HANDBOOK_SEARCH_INDEX || [];
-    const hint = (searchInput && searchInput.getAttribute("data-hint")) || "输入关键词跨全部模块实时搜索...";
+    const hint = (searchInput && searchInput.getAttribute("data-hint")) || "输入关键词跨全书实时搜索...";
     if (!q) {
       searchResults.innerHTML =
         '<div style="padding:16px;color:var(--text-muted);font-size:0.86rem;">' + escapeHtml(hint) + "</div>";
@@ -231,11 +300,11 @@
       return item.title.toLowerCase().includes(q) ||
              item.text.toLowerCase().includes(q) ||
              item.module.toLowerCase().includes(q);
-    }).slice(0, 24);
+    }).slice(0, 28);
 
     if (!matches.length) {
       searchResults.innerHTML =
-        '<div style="padding:16px;color:var(--text-muted);font-size:0.86rem;">未找到包含 “' + escapeHtml(query) + '” 的知识点。</div>';
+        '<div style="padding:16px;color:var(--text-muted);font-size:0.86rem;">全书未找到包含 “' + escapeHtml(query) + '” 的知识点。</div>';
       return;
     }
 
@@ -280,7 +349,7 @@
     }
   });
 
-  // 7. Generic Pitfall / Card Category Filter
+  // 9. Generic Pitfall / Card Category Filter
   function initPitfallFilter() {
     const filterBtns = document.querySelectorAll("[data-pitfall-filter]");
     const cards = document.querySelectorAll(".pitfall-card");

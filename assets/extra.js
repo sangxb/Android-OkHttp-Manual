@@ -1,13 +1,13 @@
 /* ==========================================================================
-   OkHttp 4.x Technical Handbook — Interactive Simulators (Zero CDN)
-   1. Dispatcher & RealConnectionPool Concurrency Simulator (Module 03)
-   2. RFC 7234 CacheStrategy.Factory.compute() Decision Simulator (Module 04)
+   OkHttp 4.x Technical E-Book — Interactive Simulators (Zero CDN)
+   1. Dispatcher & RealConnectionPool Concurrency Simulator (Chapter 05)
+   2. RFC 7234 CacheStrategy.Factory.compute() Decision Simulator (Chapter 07)
    ========================================================================== */
 (function () {
   "use strict";
 
   // ------------------------------------------------------------------------
-  // 1. Dispatcher & RealConnectionPool Concurrency Simulator (Module 03)
+  // 1. Dispatcher & RealConnectionPool Concurrency Simulator (Chapter 05)
   // ------------------------------------------------------------------------
   function initPoolSimulator() {
     var root = document.getElementById("ok-pool-sim");
@@ -57,16 +57,13 @@
       valMaxIdle.textContent = String(maxIdle);
       valRtt.textContent = rtt + " ms";
 
-      // Distribute requests evenly across hosts
       var basePerHost = Math.floor(totalReq / hosts);
       var remainder = totalReq % hosts;
       var running = 0;
-      var activeHosts = 0;
       var perHostRunning = [];
 
       for (var i = 0; i < hosts; i++) {
         var reqForHost = basePerHost + (i < remainder ? 1 : 0);
-        if (reqForHost > 0) activeHosts++;
         var allowedHost = Math.min(reqForHost, maxPerHost);
         var slotLeft = Math.max(0, maxReq - running);
         var actualRun = Math.min(allowedHost, slotLeft);
@@ -76,29 +73,23 @@
 
       var queued = Math.max(0, totalReq - running);
 
-      // Compute peak physical TCP sockets required
       var peakSockets = 0;
       if (protocol === "h2") {
-        // HTTP/2 multiplexes up to 100 streams per TCP connection per host
         for (var j = 0; j < perHostRunning.length; j++) {
           if (perHostRunning[j] > 0) {
             peakSockets += Math.ceil(perHostRunning[j] / 100);
           }
         }
       } else {
-        // HTTP/1.1 Keep-Alive: 1 concurrent request requires 1 physical TCP socket
         peakSockets = running;
       }
 
-      // After burst completes, idle connections exceeding maxIdleConnections are evicted immediately
       var evicted = Math.max(0, peakSockets - maxIdle);
 
-      // Estimate waves and total completion time
       var maxHostReq = basePerHost + (remainder > 0 ? 1 : 0);
       var wavesByHost = Math.ceil(maxHostReq / maxPerHost);
       var wavesByGlobal = Math.ceil(totalReq / maxReq);
       var waves = Math.max(1, wavesByHost, wavesByGlobal);
-      // Cold-start handshake penalty estimate: H2 builds 1 TCP+TLS per host; H1.1 builds many sockets in parallel
       var totalTime = waves * rtt;
 
       outRunning.textContent = String(running);
@@ -129,7 +120,6 @@
       barLegendRun.textContent = "运行中: " + running + " (" + runPct + "%)";
       barLegendQueue.textContent = "队列等待: " + queued + " (" + queuePct + "%)";
 
-      // Bottleneck diagnosis message
       var notes = [];
       if (protocol === "h2" && queued > 0 && hitHost) {
         notes.push("⚠️ 典型 HTTP/2 假卡顿：底层仅需 " + peakSockets + " 条 TCP 就能承载上百并发流，但上层 Dispatcher.maxRequestsPerHost=" + maxPerHost + " 拦截了 " + queued + " 个请求在 readyAsyncCalls 排队！建议上调 maxRequestsPerHost 至 12~16。");
@@ -151,7 +141,7 @@
   }
 
   // ------------------------------------------------------------------------
-  // 2. RFC 7234 CacheStrategy.Factory.compute() Decision Simulator (Module 04)
+  // 2. RFC 7234 CacheStrategy.Factory.compute() Decision Simulator (Chapter 07)
   // ------------------------------------------------------------------------
   function initCacheSimulator() {
     var root = document.getElementById("ok-cache-sim");
@@ -192,7 +182,6 @@
       var addedHdr = "无";
       var trace = "";
 
-      // Step 1: No local cache candidate
       if (!hasCache) {
         if (reqCc === "only-if-cached") {
           verdict = "504 Unsatisfiable Request";
@@ -214,7 +203,6 @@
         cacheResp = "null";
         trace = "1) 请求携带 Cache-Control: no-store，禁止使用或存储任何缓存；\n2) 直接返回 CacheStrategy(request, null) 全量回源，且响应不会写入 DiskLruCache。";
       } else {
-        // Has cache candidate
         var reqNoCache = (reqCc === "no-cache");
         var maxStale = (reqCc === "max-stale-3600") ? 3600 : 0;
         var isFresh = !reqNoCache && !respNoCache && (age < maxAge + maxStale);
@@ -234,7 +222,6 @@
           cacheResp = "null";
           trace = "1) 本地虽有缓存，但 age (" + age + "s) >= max-age (" + maxAge + "s) 或含 no-cache 需回源校验；\n2) 因请求指定了 only-if-cached（且未带足够 max-stale），compute() 强制剥离 networkRequest → (null, null)；\n3) 返回 504 Unsatisfiable Request（离线降级务必配合 max-stale 使用！）。";
         } else {
-          // Need conditional revalidation or full fetch
           if (validator === "etag") {
             verdict = "304 Not Modified / 200 OK (ETag 协商)";
             cost = "仅传头部校验 · 若 304 复用本地 .1 响应体";

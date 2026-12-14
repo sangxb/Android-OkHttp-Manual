@@ -1,36 +1,29 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="light" data-font="md">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="基于 OkHttp 4.12.x（原生 Kotlin 源码） 与 Okio 3.x，按 20% 生产工程规范 + 80% 核心内核源码与弱网排障 深度剖析：从单例 Client 与全链路 EventListener 埋点，到 Dispatcher 双阈值流控、五大内置拦截器洋葱责任链、RealConnectionPool 连接复用与弱引用泄漏检测、HTTP/2 多路复用帧分片、RFC 7234 缓存状态机、Okio 零拷贝分段链表与线上 Top 18 高频踩坑实战。" />
-  <title>OkHttp 4.x 详解：源码架构、协议内核与网络性能优化专家手册 · 主入口门户</title>
+  <meta name="description" content="以 OkHttp 4.12.x + Okio 3.x 生产级源码为基准，按 3 篇 10 章 体系全面拆解单例架构、Dispatcher 并发流控、七层洋葱责任链、RealConnectionPool 泄漏自检、HTTP/2 帧分片多路复用、RFC 7234 缓存状态机、Okio 零拷贝与看门狗、TLS 1.3 安全实战与线上 Top 18 排障宝典。" />
+  <title>OkHttp 4.x 权威指南：源码架构、协议内核与性能调优 · 电子书总目录</title>
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
-<body data-base=".">
+<body data-base="." data-book-id="android-okhttp-manual">
   <div id="reading-progress" aria-hidden="true"></div>
 
   <header class="top-header">
     <div class="header-left">
       <a class="brand" href="./index.html">
-        <span>OkHttp 4.x 源码与性能手册</span>
-        <span class="brand-badge">4.12.x 专家版</span>
+        <span>OkHttp 4.x 深度指南</span>
+        <span class="brand-badge">4.12.x 电子书版</span>
       </a>
-      <nav class="header-nav" aria-label="模块导航">
-        <a href="./index.html" class="active">首页总览</a>
-        <a href="./pages/01-basics-client.html" class="">01 架构与规范</a>
-        <a href="./pages/02-dispatcher-interceptors.html" class="">02 调度与拦截器</a>
-        <a href="./pages/03-connection-pool-http2.html" class="">03 连接池与 H2</a>
-        <a href="./pages/04-cache-strategy.html" class="">04 缓存状态机</a>
-        <a href="./pages/05-okio-tls-security.html" class="">05 Okio 与安全</a>
-        <a href="./pages/06-perf-pitfalls.html" class="">06 调优与排障</a>
-      </nav>
+      <span class="header-chapter-pill">共 3 篇 · 10 章 · 约 201 分钟精读</span>
     </div>
     <div class="header-right">
-      <button id="search-trigger" class="search-trigger" type="button" aria-label="全站搜索">
-        <span>🔍 <span class="search-text">全站搜索 6 大模块...</span></span>
+      <button id="search-trigger" class="search-trigger" type="button" aria-label="全书搜索">
+        <span>🔍 <span class="search-text">全书搜索 10 章内容...</span></span>
         <span class="search-kbd">⌘K</span>
       </button>
+      <button id="font-toggle" class="icon-btn" type="button" aria-label="调整字号">字号 A</button>
       <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换主题">🌙 暗黑</button>
     </div>
   </header>
@@ -38,138 +31,231 @@
   <div class="layout portal-layout" id="top">
     <main class="portal-main">
       <section class="hero">
-        <div class="hero-tags"><span class="hero-tag">OkHttp 4.12.x (Kotlin)</span><span class="hero-tag">Okio 3.x 零拷贝</span><span class="hero-tag">HTTP/2 & TLS 1.3</span><span class="hero-tag">RFC 7234 缓存状态机</span><span class="hero-tag">Top 18 线上排障</span></div>
-        <h1>OkHttp 4.x 详解：源码架构、协议内核与网络性能优化专家手册</h1>
-        <p class="hero-desc">基于 <strong>OkHttp 4.12.x（原生 Kotlin 源码）</strong> 与 <strong>Okio 3.x</strong>，按 <strong>20% 生产工程规范 + 80% 核心内核源码与弱网排障</strong> 深度剖析：从单例 Client 与全链路 <code>EventListener</code> 埋点，到 <code>Dispatcher</code> 双阈值流控、五大内置拦截器洋葱责任链、<code>RealConnectionPool</code> 连接复用与弱引用泄漏检测、HTTP/2 多路复用帧分片、RFC 7234 缓存状态机、Okio 零拷贝分段链表与线上 Top 18 高频踩坑实战。</p>
-        <div class="hero-stats"><div class="stat-card"><span class="stat-num">6 篇</span><span class="stat-label">独立深度专题模块</span></div><div class="stat-card"><span class="stat-num">7 幅</span><span class="stat-label">矢量架构与状态机图</span></div><div class="stat-card"><span class="stat-num">Top 18</span><span class="stat-label">线上高频踩坑避雷</span></div><div class="stat-card"><span class="stat-num">20 类</span><span class="stat-label">源码断点索引 & 架构师 QA</span></div></div>
+        <div class="hero-tags"><span class="hero-tag">OkHttp 4.12.x & Okio 3.x</span><span class="hero-tag">Kotlin 工程实战 + 源码精读</span><span class="hero-tag">3 篇 10 章电子书</span><span class="hero-tag">双交互式实验室</span></div>
+        <h1>OkHttp 4.x 权威指南：源码架构、协议内核与性能调优</h1>
+        <p class="hero-desc">以 <strong>OkHttp 4.12.x + Okio 3.x</strong> 生产级源码为基准，按 <strong>3 篇 10 章</strong> 体系全面拆解单例架构、<code>Dispatcher</code> 并发流控、七层洋葱责任链、<code>RealConnectionPool</code> 泄漏自检、HTTP/2 帧分片多路复用、RFC 7234 缓存状态机、Okio 零拷贝与看门狗、TLS 1.3 安全实战与线上 Top 18 排障宝典。</p>
+        <div class="hero-actions">
+          <a class="btn-primary" href="./pages/01-architecture-eventlistener.html">📖 从第 1 章开始阅读</a>
+          <a id="resume-reading-btn" class="btn-secondary" href="./pages/01-architecture-eventlistener.html" style="display:none;">▶ 继续阅读</a>
+        </div>
+        <div class="hero-stats"><div class="stat-card"><span class="stat-num">10 章</span><span class="stat-label">3 篇独立精讲章节</span></div><div class="stat-card"><span class="stat-num">11 幅</span><span class="stat-label">矢量架构与状态机图</span></div><div class="stat-card"><span class="stat-num">Top 18</span><span class="stat-label">线上高频踩坑避雷</span></div><div class="stat-card"><span class="stat-num">20 类</span><span class="stat-label">源码断点索引 & 双模拟器</span></div></div>
       </section>
 
       <div class="portal-section-head">
-        <h2>📚 核心专题手册目录（点击模块或小节直达）</h2>
-        <span>每篇独立成页，配备左侧大纲 + 上下章联动 + 全站跨页检索</span>
+        <h2>📚 全书分篇目录（点击章节或具体小节直达）</h2>
+        <span>每章独立精讲 · 自动记录阅读进度 · 随时按 <code>⌘K</code> 全书检索</span>
       </div>
 
-      <section class="module-grid">
-        
-        <article class="module-card">
+      
+      <div class="part-block" id="part-1">
+        <div class="part-header">
+          <h3>第一篇：核心架构、调度器与拦截器责任链</h3>
+          <span>建立全局网络分层边界、并发流控模型与七层洋葱责任链直觉（共 3 章）</span>
+        </div>
+        <section class="module-grid">
+          
+        <article class="module-card" data-track-slug="01-architecture-eventlistener.html">
           <div class="module-card-top">
-            <span class="module-card-num">MODULE 01</span>
-            <span class="module-weight">核心规范与观测 · ~20%</span>
+            <span class="module-card-num">CHAPTER 01<span class="read-check"> ✓ 已读</span></span>
+            <span class="read-time-pill">约 36 分钟 · 基础必读</span>
           </div>
-          <h3><a href="./pages/01-basics-client.html" style="color:inherit;text-decoration:none;">模块一：OkHttp 4.x 核心架构、工程规范与 EventListener 埋点</a></h3>
-          <p>为什么全 App 必须共享单例 OkHttpClient（连接池 / 线程池 / 缓存复用）？拆解 Request / ResponseBody 不可变与流式契约、execute() vs enqueue()、生产级 EventListener 全链路指标采集与 Retrofit 协作边界。</p>
-          <div class="module-topics"><span class="topic-chip">OkHttpClient 单例</span><span class="topic-chip">newBuilder() 共享池</span><span class="topic-chip">EventListener 埋点</span><span class="topic-chip">Retrofit 边界</span></div>
+          <h3><a href="./pages/01-architecture-eventlistener.html" style="color:inherit;text-decoration:none;">第 1 章：OkHttp 4.x 核心架构、单例铁律与 EventListener 全链路监控</a></h3>
+          <p>划清 Retrofit + OkHttp + Okio 三层协作边界，源码证明全 App 共享单例 OkHttpClient 与 newBuilder() 浅拷贝派生的铁律，剖析 Request/ResponseBody 流式契约、execute() vs enqueue() 协程取消与 EventListener 全链路 6 大黄金指标打点实战。</p>
+          <div class="module-topics"><span class="topic-chip">单例共享池</span><span class="topic-chip">newBuilder() 派生</span><span class="topic-chip">协程 Call.await()</span><span class="topic-chip">EventListener 埋点</span></div>
           <ul style="list-style:none;padding:10px 12px;margin:0 0 14px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-color);">
-            <li style="margin-bottom:3px;"><a href="./pages/01-basics-client.html#sec-1-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 1.1 OkHttp 4.x 全景架构与 Retrofit 协作边界</a></li><li style="margin-bottom:3px;"><a href="./pages/01-basics-client.html#sec-1-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 1.2 为什么全 App 必须共享单例 OkHttpClient？</a></li><li style="margin-bottom:3px;"><a href="./pages/01-basics-client.html#sec-1-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 1.3 Request / ResponseBody 不可变与流式契约</a></li><li style="margin-bottom:3px;"><a href="./pages/01-basics-client.html#sec-1-4" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 1.4 生产级 EventListener 全链路耗时埋点实战</a></li>
+            <li style="margin-bottom:3px;"><a href="./pages/01-architecture-eventlistener.html#sec-1-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 1.1 OkHttp 4.x 全景架构与 Retrofit / Okio 协作边界</a></li><li style="margin-bottom:3px;"><a href="./pages/01-architecture-eventlistener.html#sec-1-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 1.2 为什么全 App 必须共享单例 OkHttpClient？</a></li><li style="margin-bottom:3px;"><a href="./pages/01-architecture-eventlistener.html#sec-1-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 1.3 Request / ResponseBody 不可变与流式契约</a></li><li style="margin-bottom:3px;"><a href="./pages/01-architecture-eventlistener.html#sec-1-4" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 1.4 生产级 EventListener 全链路耗时埋点实战</a></li>
           </ul>
-          <a class="module-card-cta" href="./pages/01-basics-client.html" style="text-decoration:none;">
-            <span>进入独立精讲手册（4 大专题）</span>
+          <a class="module-card-cta" href="./pages/01-architecture-eventlistener.html" style="text-decoration:none;">
+            <span>阅读本章全文（4 大专题）</span>
             <span>→</span>
           </a>
         </article>
-        <article class="module-card">
+        <article class="module-card" data-track-slug="02-dispatcher-concurrency.html">
           <div class="module-card-top">
-            <span class="module-card-num core">MODULE 02</span>
-            <span class="module-weight">并发调度与源码核心 · ~20%</span>
+            <span class="module-card-num">CHAPTER 02<span class="read-check"> ✓ 已读</span></span>
+            <span class="read-time-pill">约 20 分钟 · 并发核心</span>
           </div>
-          <h3><a href="./pages/02-dispatcher-interceptors.html" style="color:inherit;text-decoration:none;">模块二：Dispatcher 并发调度与五大内置拦截器责任链</a></h3>
-          <p>剖析 Dispatcher 三大队列与 maxRequests=64 / maxRequestsPerHost=5 双阈值流控，逐行拆解 RealInterceptorChain.proceed() 洋葱责任链、应用/网络拦截器本质差异与五大内置拦截器核心逻辑。</p>
-          <div class="module-topics"><span class="topic-chip">Dispatcher 双阈值</span><span class="topic-chip">RealInterceptorChain</span><span class="topic-chip">5 大内置拦截器</span><span class="topic-chip">应用 vs 网络拦截器</span></div>
+          <h3><a href="./pages/02-dispatcher-concurrency.html" style="color:inherit;text-decoration:none;">第 2 章：Dispatcher 并发调度引擎与双阈值流控源码深潜</a></h3>
+          <p>拆解 readyAsyncCalls / runningAsyncCalls / runningSyncCalls 三大队列与零核心 SynchronousQueue 线程池设计，精读 promoteAndExecute() 锁外派发防死锁与 AtomicInteger 单域计数优化，并给出解决高并发图片/Feed 阻塞的自定义 Dispatcher 实战。</p>
+          <div class="module-topics"><span class="topic-chip">三大队列模型</span><span class="topic-chip">64/5 双阈值流控</span><span class="topic-chip">锁外派发防死锁</span><span class="topic-chip">高并发调优</span></div>
           <ul style="list-style:none;padding:10px 12px;margin:0 0 14px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-color);">
-            <li style="margin-bottom:3px;"><a href="./pages/02-dispatcher-interceptors.html#sec-2-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 2.1 Dispatcher 并发调度器与双阈值流控源码</a></li><li style="margin-bottom:3px;"><a href="./pages/02-dispatcher-interceptors.html#sec-2-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 2.2 RealInterceptorChain 洋葱责任链与拦截器边界</a></li><li style="margin-bottom:3px;"><a href="./pages/02-dispatcher-interceptors.html#sec-2-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 2.3 五大内置拦截器逐行核心逻辑拆解</a></li>
+            <li style="margin-bottom:3px;"><a href="./pages/02-dispatcher-concurrency.html#sec-2-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 2.1 三大队列模型与无界 SynchronousQueue 线程池设计精髓</a></li><li style="margin-bottom:3px;"><a href="./pages/02-dispatcher-concurrency.html#sec-2-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 2.2 promoteAndExecute() 锁外派发与单域计数源码深潜</a></li><li style="margin-bottom:3px;"><a href="./pages/02-dispatcher-concurrency.html#sec-2-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 2.3 动态调优与自定义 Dispatcher 实战：根治高并发图片阻塞</a></li>
           </ul>
-          <a class="module-card-cta" href="./pages/02-dispatcher-interceptors.html" style="text-decoration:none;">
-            <span>进入独立精讲手册（3 大专题）</span>
+          <a class="module-card-cta" href="./pages/02-dispatcher-concurrency.html" style="text-decoration:none;">
+            <span>阅读本章全文（3 大专题）</span>
             <span>→</span>
           </a>
         </article>
-        <article class="module-card">
+        <article class="module-card" data-track-slug="03-interceptor-chain-builtin.html">
           <div class="module-card-top">
-            <span class="module-card-num core">MODULE 03</span>
-            <span class="module-weight">连接管理与协议内核 · ~18%</span>
+            <span class="module-card-num">CHAPTER 03<span class="read-check"> ✓ 已读</span></span>
+            <span class="read-time-pill">约 18 分钟 · 架构脊梁</span>
           </div>
-          <h3><a href="./pages/03-connection-pool-http2.html" style="color:inherit;text-decoration:none;">模块三：RealConnectionPool 连接复用池与 HTTP/2 多路复用源码</a></h3>
-          <p>深潜 ExchangeFinder 5 级连接获取与 RouteSelector 多 IP 容灾，拆解 RealConnectionPool 后台清理与弱引用 CallReference 泄漏自检，对比 HTTP/1.1 Keep-Alive 与 HTTP/2 帧分片流控（附并发与连接池交互模拟器）。</p>
-          <div class="module-topics"><span class="topic-chip">ExchangeFinder</span><span class="topic-chip">RealConnectionPool</span><span class="topic-chip">CallReference 泄漏检测</span><span class="topic-chip">HTTP/2 多路复用</span></div>
+          <h3><a href="./pages/03-interceptor-chain-builtin.html" style="color:inherit;text-decoration:none;">第 3 章：RealInterceptorChain 洋葱责任链与五大内置拦截器全景</a></h3>
+          <p>全景剖析七层洋葱责任链的装配顺序与 RealInterceptorChain.proceed() 递归推进机制及 4 道防御性契约校验，彻底厘清应用拦截器 vs 网络拦截器本质差异，总览五大内置拦截器协作关系与自定义拦截器编写铁律。</p>
+          <div class="module-topics"><span class="topic-chip">七层洋葱模型</span><span class="topic-chip">4 道契约防线</span><span class="topic-chip">应用 vs 网络拦截器</span><span class="topic-chip">动态单请求超时</span></div>
           <ul style="list-style:none;padding:10px 12px;margin:0 0 14px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-color);">
-            <li style="margin-bottom:3px;"><a href="./pages/03-connection-pool-http2.html#sec-3-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 3.1 ExchangeFinder 五级连接查找与 RouteSelector 多 IP 容灾</a></li><li style="margin-bottom:3px;"><a href="./pages/03-connection-pool-http2.html#sec-3-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 3.2 RealConnectionPool 清理引擎与弱引用泄漏自检</a></li><li style="margin-bottom:3px;"><a href="./pages/03-connection-pool-http2.html#sec-3-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 3.3 HTTP/1.1 Keep-Alive vs HTTP/2 多路复用帧分片内核</a></li><li style="margin-bottom:3px;"><a href="./pages/03-connection-pool-http2.html#sec-3-4" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 3.4 交互式实验室：连接池与 Dispatcher 并发调度模拟器</a></li>
+            <li style="margin-bottom:3px;"><a href="./pages/03-interceptor-chain-builtin.html#sec-3-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 3.1 七层洋葱责任链全景与 RealCall 装配顺序</a></li><li style="margin-bottom:3px;"><a href="./pages/03-interceptor-chain-builtin.html#sec-3-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 3.2 RealInterceptorChain.proceed() 递归引擎与 4 道契约防线</a></li><li style="margin-bottom:3px;"><a href="./pages/03-interceptor-chain-builtin.html#sec-3-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 3.3 应用拦截器 vs 网络拦截器本质差异与选型铁律</a></li><li style="margin-bottom:3px;"><a href="./pages/03-interceptor-chain-builtin.html#sec-3-4" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 3.4 五大内置拦截器协作总览与自定义拦截器红线</a></li>
           </ul>
-          <a class="module-card-cta" href="./pages/03-connection-pool-http2.html" style="text-decoration:none;">
-            <span>进入独立精讲手册（4 大专题）</span>
+          <a class="module-card-cta" href="./pages/03-interceptor-chain-builtin.html" style="text-decoration:none;">
+            <span>阅读本章全文（4 大专题）</span>
             <span>→</span>
           </a>
         </article>
-        <article class="module-card">
+        </section>
+      </div>
+      <div class="part-block" id="part-2">
+        <div class="part-header">
+          <h3>第二篇：连接池、HTTP/2、缓存与 Okio 零拷贝内核</h3>
+          <span>逐模块拆解容灾重试、五级连接寻址、多路复用帧引擎、RFC 缓存与零拷贝 IO（共 5 章）</span>
+        </div>
+        <section class="module-grid">
+          
+        <article class="module-card" data-track-slug="04-retry-bridge-callserver.html">
           <div class="module-card-top">
-            <span class="module-card-num core">MODULE 04</span>
-            <span class="module-weight">RFC 7234 与磁盘引擎 · ~14%</span>
+            <span class="module-card-num badge-indigo">CHAPTER 04<span class="read-check"> ✓ 已读</span></span>
+            <span class="read-time-pill">约 20 分钟 · 协议深潜</span>
           </div>
-          <h3><a href="./pages/04-cache-strategy.html" style="color:inherit;text-decoration:none;">模块四：HTTP 缓存协议与 CacheInterceptor 决策状态机源码</a></h3>
-          <p>系统梳理 RFC 7234 强缓存与协商缓存（ETag / 304），逐分支拆解 CacheStrategy.Factory.compute() 状态机、DiskLruCache 双文件结构（.0 元数据 + .1 响应体）与弱网离线强制缓存实战（附缓存决策模拟器）。</p>
-          <div class="module-topics"><span class="topic-chip">RFC 7234</span><span class="topic-chip">CacheStrategy 状态机</span><span class="topic-chip">DiskLruCache 双文件</span><span class="topic-chip">弱网 max-stale</span></div>
+          <h3><a href="./pages/04-retry-bridge-callserver.html" style="color:inherit;text-decoration:none;">第 4 章：RetryAndFollowUp 容灾重试、Bridge 协议补全与 CallServer 编解码</a></h3>
+          <p>深潜 RetryAndFollowUpInterceptor 的 20 次重定向/重试状态机、可恢复异常边界与跨 Host 剥离 Authorization 安全机制；剖析 BridgeInterceptor 自动补头、CookieJar 与透明 Gzip 解压陷阱；拆解 CallServerInterceptor 的 100-Continue、双工流与 Http1ExchangeCodec 读写报文源码。</p>
+          <div class="module-topics"><span class="topic-chip">20 次追问状态机</span><span class="topic-chip">透明 Gzip 陷阱</span><span class="topic-chip">100-Continue</span><span class="topic-chip">Http1ExchangeCodec</span></div>
           <ul style="list-style:none;padding:10px 12px;margin:0 0 14px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-color);">
-            <li style="margin-bottom:3px;"><a href="./pages/04-cache-strategy.html#sec-4-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 4.1 RFC 7234 HTTP 缓存协议核心精要</a></li><li style="margin-bottom:3px;"><a href="./pages/04-cache-strategy.html#sec-4-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 4.2 CacheStrategy.Factory.compute() 完整决策状态机</a></li><li style="margin-bottom:3px;"><a href="./pages/04-cache-strategy.html#sec-4-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 4.3 底层 DiskLruCache 双文件结构与弱网离线缓存实战</a></li><li style="margin-bottom:3px;"><a href="./pages/04-cache-strategy.html#sec-4-4" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 4.4 交互式实验室：HTTP CacheStrategy 决策模拟器</a></li>
+            <li style="margin-bottom:3px;"><a href="./pages/04-retry-bridge-callserver.html#sec-4-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 4.1 RetryAndFollowUpInterceptor：20 次容灾重试与重定向状态机</a></li><li style="margin-bottom:3px;"><a href="./pages/04-retry-bridge-callserver.html#sec-4-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 4.2 BridgeInterceptor：协议头补全、Cookie 桥接与透明 Gzip 解压陷阱</a></li><li style="margin-bottom:3px;"><a href="./pages/04-retry-bridge-callserver.html#sec-4-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 4.3 CallServerInterceptor 与 Http1ExchangeCodec 编解码内核</a></li>
           </ul>
-          <a class="module-card-cta" href="./pages/04-cache-strategy.html" style="text-decoration:none;">
-            <span>进入独立精讲手册（4 大专题）</span>
+          <a class="module-card-cta" href="./pages/04-retry-bridge-callserver.html" style="text-decoration:none;">
+            <span>阅读本章全文（3 大专题）</span>
             <span>→</span>
           </a>
         </article>
-        <article class="module-card">
+        <article class="module-card" data-track-slug="05-connection-pool-finder.html">
           <div class="module-card-top">
-            <span class="module-card-num perf">MODULE 05</span>
-            <span class="module-weight">零拷贝与安全加固 · ~14%</span>
+            <span class="module-card-num badge-indigo">CHAPTER 05<span class="read-check"> ✓ 已读</span></span>
+            <span class="read-time-pill">约 16 分钟 · 内核必读</span>
           </div>
-          <h3><a href="./pages/05-okio-tls-security.html" style="color:inherit;text-decoration:none;">模块五：Okio 零拷贝引擎、AsyncTimeout 看门狗与网络安全实战</a></h3>
-          <p>剖析 Okio Buffer 双向循环 Segment（8KB）链表、SegmentPool（64KB）池化复用与零数组拷贝，拆解 AsyncTimeout Watchdog 守护线程、TLS 1.3 优化、CertificatePinner、HttpDNS 防劫持与 mTLS 双向认证。</p>
-          <div class="module-topics"><span class="topic-chip">Okio Segment 零拷贝</span><span class="topic-chip">SegmentPool</span><span class="topic-chip">AsyncTimeout Watchdog</span><span class="topic-chip">HttpDNS / mTLS</span></div>
+          <h3><a href="./pages/05-connection-pool-finder.html" style="color:inherit;text-decoration:none;">第 5 章：ExchangeFinder 五级寻址与 RealConnectionPool 泄漏检测内核</a></h3>
+          <p>逐级剖析 ExchangeFinder 五级连接复用漏斗、HTTP/2 连接合并与并发建连去重，拆解 RouteSelector 多 IP/IPv6 容灾、isHealthy() 1ms 探活、RealConnectionPool TaskRunner 清理引擎与 CallReference 弱引用泄漏自检，附交互式连接池与并发调度模拟器。</p>
+          <div class="module-topics"><span class="topic-chip">五级寻址漏斗</span><span class="topic-chip">RouteDatabase 黑名单</span><span class="topic-chip">CallReference 泄漏自检</span><span class="topic-chip">并发连接池模拟器</span></div>
           <ul style="list-style:none;padding:10px 12px;margin:0 0 14px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-color);">
-            <li style="margin-bottom:3px;"><a href="./pages/05-okio-tls-security.html#sec-5-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 5.1 Okio 零拷贝引擎：Segment 双向链表与 SegmentPool 池化</a></li><li style="margin-bottom:3px;"><a href="./pages/05-okio-tls-security.html#sec-5-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 5.2 AsyncTimeout Watchdog 守护线程与精准 callTimeout</a></li><li style="margin-bottom:3px;"><a href="./pages/05-okio-tls-security.html#sec-5-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 5.3 TLS 1.3 优化、CertificatePinner、HttpDNS 与 mTLS 实战</a></li>
+            <li style="margin-bottom:3px;"><a href="./pages/05-connection-pool-finder.html#sec-5-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 5.1 ConnectInterceptor 与 ExchangeFinder 五级寻址漏斗</a></li><li style="margin-bottom:3px;"><a href="./pages/05-connection-pool-finder.html#sec-5-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 5.2 RealConnectionPool 清理引擎与弱引用泄漏自检内核</a></li><li style="margin-bottom:3px;"><a href="./pages/05-connection-pool-finder.html#sec-5-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 5.3 交互式实验室：连接池与 Dispatcher 并发调度模拟器</a></li>
           </ul>
-          <a class="module-card-cta" href="./pages/05-okio-tls-security.html" style="text-decoration:none;">
-            <span>进入独立精讲手册（3 大专题）</span>
+          <a class="module-card-cta" href="./pages/05-connection-pool-finder.html" style="text-decoration:none;">
+            <span>阅读本章全文（3 大专题）</span>
             <span>→</span>
           </a>
         </article>
-        <article class="module-card">
+        <article class="module-card" data-track-slug="06-http2-multiplexing.html">
           <div class="module-card-top">
-            <span class="module-card-num perf">MODULE 06</span>
-            <span class="module-weight">弱网治理与 Top 18 踩坑 · ~14%</span>
+            <span class="module-card-num badge-indigo">CHAPTER 06<span class="read-check"> ✓ 已读</span></span>
+            <span class="read-time-pill">约 13 分钟 · 协议内核</span>
           </div>
-          <h3><a href="./pages/06-perf-pitfalls.html" style="color:inherit;text-decoration:none;">模块六：弱网性能调优、线上 Top 18 踩坑与源码断点宝典</a></h3>
-          <p>提供 4 维线上网络故障诊断决策树、上传下载进度条 ForwardingSink/Source、Authenticator 无感刷新 Token 防并发重入、可筛选的线上 Top 18 高频踩坑案例、20 个核心源码类断点索引表与架构师高频 QA。</p>
-          <div class="module-topics"><span class="topic-chip">4 维诊断决策树</span><span class="topic-chip">Token 无感刷新</span><span class="topic-chip">Top 18 高频踩坑</span><span class="topic-chip">20 类断点 & QA</span></div>
+          <h3><a href="./pages/06-http2-multiplexing.html" style="color:inherit;text-decoration:none;">第 6 章：HTTP/1.1 Keep-Alive 与 HTTP/2 帧分片多路复用引擎</a></h3>
+          <p>对比 HTTP/1.1 Keep-Alive 队头阻塞与 HTTP/2 二进制帧交错复用，深潜 ALPN 协商、Http2Connection/Http2Stream 9 字节帧头与 ReaderRunnable 分发器、HPACK 头部压缩、连接/流双层滑动窗口流控、GOAWAY 重试与 PING 心跳防 NAT 静默断连。</p>
+          <div class="module-topics"><span class="topic-chip">ALPN 协议协商</span><span class="topic-chip">9 字节二进制帧</span><span class="topic-chip">HPACK 压缩</span><span class="topic-chip">双层滑动窗口 & PING</span></div>
           <ul style="list-style:none;padding:10px 12px;margin:0 0 14px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-color);">
-            <li style="margin-bottom:3px;"><a href="./pages/06-perf-pitfalls.html#sec-6-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 6.1 线上网络故障 4 维诊断决策树</a></li><li style="margin-bottom:3px;"><a href="./pages/06-perf-pitfalls.html#sec-6-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 6.2 生产硬核实战：精准上传/下载进度与 Token 无感刷新</a></li><li style="margin-bottom:3px;"><a href="./pages/06-perf-pitfalls.html#sec-6-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 6.3 线上高频踩坑 Top 18（按症状一键筛选）</a></li><li style="margin-bottom:3px;"><a href="./pages/06-perf-pitfalls.html#sec-6-4" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 6.4 20 个核心源码类断点索引表（OkHttp 4.12.x &amp; Okio 3.x）</a></li><li style="margin-bottom:3px;"><a href="./pages/06-perf-pitfalls.html#sec-6-5" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 6.5 架构师级高频深度 QA（面试 &amp; 评审直击）</a></li>
+            <li style="margin-bottom:3px;"><a href="./pages/06-http2-multiplexing.html#sec-6-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 6.1 HTTP/1.1 Keep-Alive 队头阻塞 vs HTTP/2 二进制帧多路复用</a></li><li style="margin-bottom:3px;"><a href="./pages/06-http2-multiplexing.html#sec-6-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 6.2 Http2Connection 与 Http2Stream 帧分发源码精要</a></li><li style="margin-bottom:3px;"><a href="./pages/06-http2-multiplexing.html#sec-6-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 6.3 HPACK 头部压缩、双层滑动窗口与 pingInterval 保活实战</a></li>
           </ul>
-          <a class="module-card-cta" href="./pages/06-perf-pitfalls.html" style="text-decoration:none;">
-            <span>进入独立精讲手册（5 大专题）</span>
+          <a class="module-card-cta" href="./pages/06-http2-multiplexing.html" style="text-decoration:none;">
+            <span>阅读本章全文（3 大专题）</span>
             <span>→</span>
           </a>
         </article>
-      </section>
+        <article class="module-card" data-track-slug="07-http-cache-disklru.html">
+          <div class="module-card-top">
+            <span class="module-card-num badge-indigo">CHAPTER 07<span class="read-check"> ✓ 已读</span></span>
+            <span class="read-time-pill">约 19 分钟 · 缓存内核</span>
+          </div>
+          <h3><a href="./pages/07-http-cache-disklru.html" style="color:inherit;text-decoration:none;">第 7 章：RFC 7234 HTTP 缓存协议、CacheInterceptor 状态机与 DiskLruCache</a></h3>
+          <p>系统梳理 RFC 7234 强缓存与 304 协商缓存（ETag/Last-Modified），逐分支拆解 CacheStrategy.Factory.compute() 状态机与 CacheInterceptor 旁路流式写盘，解剖 DiskLruCache .0/.1 双文件与 journal 事务，实战弱网离线 max-stale 缓存并附交互式缓存策略决策器。</p>
+          <div class="module-topics"><span class="topic-chip">RFC 7234 协议</span><span class="topic-chip">CacheStrategy 状态机</span><span class="topic-chip">.0/.1 双文件存储</span><span class="topic-chip">缓存决策模拟器</span></div>
+          <ul style="list-style:none;padding:10px 12px;margin:0 0 14px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-color);">
+            <li style="margin-bottom:3px;"><a href="./pages/07-http-cache-disklru.html#sec-7-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 7.1 RFC 7234 HTTP 缓存协议与自动失效机制</a></li><li style="margin-bottom:3px;"><a href="./pages/07-http-cache-disklru.html#sec-7-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 7.2 CacheStrategy.Factory.compute() 状态机与旁路写盘源码</a></li><li style="margin-bottom:3px;"><a href="./pages/07-http-cache-disklru.html#sec-7-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 7.3 DiskLruCache 双文件结构与弱网离线强制缓存实战</a></li><li style="margin-bottom:3px;"><a href="./pages/07-http-cache-disklru.html#sec-7-4" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 7.4 交互式实验室：HTTP CacheStrategy 决策模拟器</a></li>
+          </ul>
+          <a class="module-card-cta" href="./pages/07-http-cache-disklru.html" style="text-decoration:none;">
+            <span>阅读本章全文（4 大专题）</span>
+            <span>→</span>
+          </a>
+        </article>
+        <article class="module-card" data-track-slug="08-okio-zerocopy-timeout.html">
+          <div class="module-card-top">
+            <span class="module-card-num badge-indigo">CHAPTER 08<span class="read-check"> ✓ 已读</span></span>
+            <span class="read-time-pill">约 10 分钟 · 底层 IO</span>
+          </div>
+          <h3><a href="./pages/08-okio-zerocopy-timeout.html" style="color:inherit;text-decoration:none;">第 8 章：Okio 8KB Segment 零拷贝引擎与 AsyncTimeout 看门狗源码</a></h3>
+          <p>深潜 Okio 3.x Buffer 双向循环 8KB Segment 链表、分片无锁 CAS SegmentPool（64KB/桶）、split() 写时共享与 compact() 碎片合并三大零拷贝原语；逐行拆解 AsyncTimeout 有序链表与 Watchdog 守护线程如何实现精准 callTimeout 与 Socket 超时中断。</p>
+          <div class="module-topics"><span class="topic-chip">8KB Segment 链表</span><span class="topic-chip">无锁 SegmentPool</span><span class="topic-chip">AsyncTimeout Watchdog</span><span class="topic-chip">4 大超时配比</span></div>
+          <ul style="list-style:none;padding:10px 12px;margin:0 0 14px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-color);">
+            <li style="margin-bottom:3px;"><a href="./pages/08-okio-zerocopy-timeout.html#sec-8-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 8.1 Okio 零拷贝引擎：8KB Segment 链表与分片无锁 SegmentPool</a></li><li style="margin-bottom:3px;"><a href="./pages/08-okio-zerocopy-timeout.html#sec-8-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 8.2 AsyncTimeout 有序链表与 Watchdog 守护线程源码</a></li><li style="margin-bottom:3px;"><a href="./pages/08-okio-zerocopy-timeout.html#sec-8-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 8.3 四大超时参数源码生效位置与生产配比指南</a></li>
+          </ul>
+          <a class="module-card-cta" href="./pages/08-okio-zerocopy-timeout.html" style="text-decoration:none;">
+            <span>阅读本章全文（3 大专题）</span>
+            <span>→</span>
+          </a>
+        </article>
+        </section>
+      </div>
+      <div class="part-block" id="part-3">
+        <div class="part-header">
+          <h3>第三篇：网络安全、弱网调优与线上排障宝典</h3>
+          <span>TLS 1.3 / HttpDNS / 无感鉴权实战、4 维故障决策树、Top 18 踩坑与架构师 QA（共 2 章）</span>
+        </div>
+        <section class="module-grid">
+          
+        <article class="module-card" data-track-slug="09-tls-httpdns-auth-progress.html">
+          <div class="module-card-top">
+            <span class="module-card-num badge-emerald">CHAPTER 09<span class="read-check"> ✓ 已读</span></span>
+            <span class="read-time-pill">约 22 分钟 · 工程实战</span>
+          </div>
+          <h3><a href="./pages/09-tls-httpdns-auth-progress.html" style="color:inherit;text-decoration:none;">第 9 章：TLS 1.3 安全实战、HttpDNS 防劫持、无感刷 Token 与进度条</a></h3>
+          <p>全面覆盖移动端网络安全与高频生产组件：TLS 1.3 1-RTT 握手优化、CertificatePinner 双 Pin 容灾防抓包、ResilientHttpDns 防劫持与 SNI 适配、mTLS 双向认证、Authenticator 互斥锁 + Double-Check 并发安全刷 Token、ForwardingSink/Source 节流进度条。</p>
+          <div class="module-topics"><span class="topic-chip">TLS 1.3 & 双 Pin</span><span class="topic-chip">HttpDNS + SNI</span><span class="topic-chip">mTLS 双向认证</span><span class="topic-chip">无感刷 Token & 进度条</span></div>
+          <ul style="list-style:none;padding:10px 12px;margin:0 0 14px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-color);">
+            <li style="margin-bottom:3px;"><a href="./pages/09-tls-httpdns-auth-progress.html#sec-9-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 9.1 TLS 1.3 握手优化、CertificatePinner 防抓包与 mTLS 双向认证</a></li><li style="margin-bottom:3px;"><a href="./pages/09-tls-httpdns-auth-progress.html#sec-9-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 9.2 自定义 Dns 接入 HttpDNS 防劫持与 SNI 适配</a></li><li style="margin-bottom:3px;"><a href="./pages/09-tls-httpdns-auth-progress.html#sec-9-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 9.3 并发安全无感刷 Token（Authenticator）与精准进度条</a></li>
+          </ul>
+          <a class="module-card-cta" href="./pages/09-tls-httpdns-auth-progress.html" style="text-decoration:none;">
+            <span>阅读本章全文（3 大专题）</span>
+            <span>→</span>
+          </a>
+        </article>
+        <article class="module-card" data-track-slug="10-perf-pitfalls-appendix.html">
+          <div class="module-card-top">
+            <span class="module-card-num badge-emerald">CHAPTER 10<span class="read-check"> ✓ 已读</span></span>
+            <span class="read-time-pill">约 27 分钟 · 排障宝典</span>
+          </div>
+          <h3><a href="./pages/10-perf-pitfalls-appendix.html" style="color:inherit;text-decoration:none;">第 10 章：弱网排障决策树、Top 18 线上踩坑与 20 类源码索引</a></h3>
+          <p>提供超时/泄漏/并发/协议 4 维线上故障诊断决策树、弱网首屏提速组合拳、可按症状一键筛选的 Top 18 真实线上踩坑全集、OkHttp 4.12.x & Okio 3.x 20 核心源码类断点索引表，以及 8 题架构师级深度 QA。</p>
+          <div class="module-topics"><span class="topic-chip">4 维诊断决策树</span><span class="topic-chip">Top 18 高频踩坑</span><span class="topic-chip">20 类断点索引</span><span class="topic-chip">8 题架构师 QA</span></div>
+          <ul style="list-style:none;padding:10px 12px;margin:0 0 14px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-color);">
+            <li style="margin-bottom:3px;"><a href="./pages/10-perf-pitfalls-appendix.html#sec-10-1" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 10.1 线上网络故障 4 维诊断决策树与弱网提速组合拳</a></li><li style="margin-bottom:3px;"><a href="./pages/10-perf-pitfalls-appendix.html#sec-10-2" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 10.2 线上高频踩坑 Top 18（按症状一键筛选）</a></li><li style="margin-bottom:3px;"><a href="./pages/10-perf-pitfalls-appendix.html#sec-10-3" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 10.3 20 个核心源码类断点索引表（OkHttp 4.12.x &amp; Okio 3.x）</a></li><li style="margin-bottom:3px;"><a href="./pages/10-perf-pitfalls-appendix.html#sec-10-4" style="color:var(--text-secondary);text-decoration:none;font-size:0.82rem;">▸ 10.4 架构师级高频深度 QA（8 题直击技术评审与面试）</a></li>
+          </ul>
+          <a class="module-card-cta" href="./pages/10-perf-pitfalls-appendix.html" style="text-decoration:none;">
+            <span>阅读本章全文（4 大专题）</span>
+            <span>→</span>
+          </a>
+        </article>
+        </section>
+      </div>
 
-      <div class="portal-section-head">
-        <h2>🧭 进阶学习路线推荐（新手 → 专家）</h2>
-        <span>按阶段系统吃透核心原理与线上实战</span>
+      <div class="portal-section-head" style="margin-top:42px;">
+        <h2>🧭 推荐精读路线（新手 → 架构师）</h2>
+        <span>按阶段系统构建知识图谱与排障直觉</span>
       </div>
 
       <section class="roadmap-grid">
-        <div class="roadmap-card"><div class="roadmap-step">STAGE 01 · 工程基石</div><h4>模块 01–02：单例规范与拦截器责任链</h4><p>建立全 App 共享 OkHttpClient 的工程认知与 EventListener 全链路耗时观测体系，彻底吃透 Dispatcher 并发调度模型与五大内置拦截器的执行顺序和边界。</p></div><div class="roadmap-card"><div class="roadmap-step">STAGE 02 · 协议与存储内核</div><h4>模块 03–04：连接池、HTTP/2 与缓存引擎</h4><p>深潜 ExchangeFinder 五级连接复用、弱引用连接泄漏检测、HTTP/2 多路复用帧机制，以及 RFC 7234 缓存决策状态机与 DiskLruCache 双文件存储格式，配合交互式模拟器验证。</p></div><div class="roadmap-card"><div class="roadmap-step">STAGE 03 · 底层 IO 与线上护航</div><h4>模块 05–06：Okio 零拷贝、安全与排障宝典</h4><p>掌握 Okio Segment 双向链表与 Watchdog 超时看门狗、TLS 1.3 / HttpDNS / mTLS 安全加固，最后通过 4 维诊断树、Top 18 踩坑案例与 20 类断点表实现线上问题秒级定位。</p></div>
+        <div class="roadmap-card"><div class="roadmap-step">STAGE 01 · 架构底座</div><h4>通读第一篇（第 1~3 章）</h4><p>建立 OkHttp + Retrofit + Okio 职责边界，掌握全局单例、EventListener 黄金指标、Dispatcher 双阈值流控与 RealInterceptorChain 洋葱模型。</p></div><div class="roadmap-card"><div class="roadmap-step">STAGE 02 · 内核深潜</div><h4>精读第二篇（第 4~8 章）</h4><p>结合两大交互式模拟器，吃透 20 次重试重定向、ExchangeFinder 五级寻址、弱引用泄漏检测、HTTP/2 帧流控、DiskLruCache 与 Okio 零拷贝看门狗。</p></div><div class="roadmap-card"><div class="roadmap-step">STAGE 03 · 实战排障</div><h4>落地第三篇（第 9~10 章）</h4><p>直接套用 TLS 1.3、双 Pin、HttpDNS、并发安全刷 Token、进度条模板，结合 4 维决策树、Top 18 避坑与 20 类断点索引解决真实线上故障。</p></div>
       </section>
 
       <footer class="manual-footer" style="margin-top:42px;">
-        <p><strong>OkHttp 4.x 详解：源码架构、协议内核与网络性能优化专家手册</strong> · 零外部 CDN 依赖 · 本地离线双击 <code>index.html</code> 与 GitHub Pages 均完美运行</p>
-        <p>快捷操作：按 <code>⌘K</code> / <code>Ctrl+K</code> 跨全站 6 大模块秒搜源码类名与排障关键词。</p>
+        <p><strong>OkHttp 4.x 权威指南：源码架构、协议内核与性能调优</strong> · 零外部 CDN 依赖 · 本地离线双击 <code>index.html</code> 与 GitHub Pages 均完美运行</p>
+        <p>快捷操作：按 <code>⌘K</code> / <code>Ctrl+K</code> 跨全书 10 章秒搜源码类名、原理图与排障方案。</p>
       </footer>
     </main>
   </div>
 
-  <div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-label="全站搜索">
+  <div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-label="全书搜索">
     <div class="search-dialog">
       <div class="search-input-wrap">
         <span>🔍</span>
-        <input id="search-input" type="text" data-hint="搜索 RealCall、Dispatcher、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、ResponseBody 泄漏..." placeholder="搜索 RealCall、Dispatcher、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、ResponseBody 泄漏..." autocomplete="off" />
+        <input id="search-input" type="text" data-hint="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." placeholder="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." autocomplete="off" />
         <button id="search-close" class="icon-btn" type="button" style="height:28px;padding:0 10px;font-size:0.78rem;">ESC</button>
       </div>
       <div id="search-results" class="search-results"></div>

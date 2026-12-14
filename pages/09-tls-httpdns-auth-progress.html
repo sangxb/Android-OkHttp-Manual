@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-font="md">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="全面覆盖移动端网络安全与高频生产组件：TLS 1.3 1-RTT 握手优化、CertificatePinner 双 Pin 容灾防抓包、ResilientHttpDns 防劫持与 SNI 适配、mTLS 双向认证、Authenticator 互斥锁 + Double-Check 并发安全刷 Token、ForwardingSink/Source 节流进度条。" />
+  <title>第 9 章：TLS 1.3 安全实战、HttpDNS 防劫持、无感刷 Token 与进度条 · OkHttp 4.x 深度指南</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+</head>
+<body data-base=".." data-book-id="android-okhttp-manual" data-chapter-slug="09-tls-httpdns-auth-progress.html" data-chapter-title="第 9 章：TLS 1.3 安全实战、HttpDNS 防劫持、无感刷 Token 与进度条">
+  <div id="reading-progress" aria-hidden="true"></div>
+
+  <header class="top-header">
+    <div class="header-left">
+      <button id="menu-btn" class="menu-btn" aria-label="打开书目导航">☰</button>
+      <a class="brand" href="../index.html">
+        <span>OkHttp 4.x 深度指南</span>
+        <span class="brand-badge">4.12.x 电子书版</span>
+      </a>
+      <span class="header-chapter-pill">第 09 / 10 章 · 安全、HttpDNS 与鉴权</span>
+    </div>
+    <div class="header-right">
+      <button id="search-trigger" class="search-trigger" type="button" aria-label="全书搜索">
+        <span>🔍 <span class="search-text">全书搜索源码 / 踩坑...</span></span>
+        <span class="search-kbd">⌘K</span>
+      </button>
+      <button id="font-toggle" class="icon-btn" type="button" aria-label="调整字号">字号 A</button>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换主题">🌙 暗黑</button>
+    </div>
+  </header>
+
+  <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+  <div class="layout" id="top">
+    <aside id="sidebar" class="sidebar" aria-label="全书目录与本章大纲">
+      <div class="book-progress-bar">
+        <span>📚 阅读进度</span>
+        <strong id="book-progress-text" data-total="10">已读 0 / 10 章</strong>
+      </div>
+      <ul class="module-nav-list" style="margin-bottom:10px;padding-bottom:8px;"><li><a class="module-nav-link" href="../index.html"><span class="mod-num">📖</span><span>返回电子书封面与总目录</span></a></li></ul>
+      <details class="sidebar-part" open><summary>第一篇：核心架构、调度器与拦截器责任链</summary><ul><li data-track-slug="01-architecture-eventlistener.html"><a class="module-nav-link " href="./01-architecture-eventlistener.html"><span class="mod-num">01</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">架构与 EventListener</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="02-dispatcher-concurrency.html"><a class="module-nav-link " href="./02-dispatcher-concurrency.html"><span class="mod-num">02</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Dispatcher 并发调度</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="03-interceptor-chain-builtin.html"><a class="module-nav-link " href="./03-interceptor-chain-builtin.html"><span class="mod-num">03</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">洋葱责任链与拦截器</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第二篇：连接池、HTTP/2、缓存与 Okio 零拷贝内核</summary><ul><li data-track-slug="04-retry-bridge-callserver.html"><a class="module-nav-link " href="./04-retry-bridge-callserver.html"><span class="mod-num">04</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">重试、桥接与编解码</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="05-connection-pool-finder.html"><a class="module-nav-link " href="./05-connection-pool-finder.html"><span class="mod-num">05</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">寻址与连接池内核</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="06-http2-multiplexing.html"><a class="module-nav-link " href="./06-http2-multiplexing.html"><span class="mod-num">06</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP/2 多路复用引擎</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="07-http-cache-disklru.html"><a class="module-nav-link " href="./07-http-cache-disklru.html"><span class="mod-num">07</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP 缓存与 DiskLru</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="08-okio-zerocopy-timeout.html"><a class="module-nav-link " href="./08-okio-zerocopy-timeout.html"><span class="mod-num">08</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Okio 零拷贝与看门狗</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第三篇：网络安全、弱网调优与线上排障宝典</summary><ul><li data-track-slug="09-tls-httpdns-auth-progress.html"><a class="module-nav-link current" href="./09-tls-httpdns-auth-progress.html"><span class="mod-num">09</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">安全、HttpDNS 与鉴权</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="10-perf-pitfalls-appendix.html"><a class="module-nav-link " href="./10-perf-pitfalls-appendix.html"><span class="mod-num">10</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">排障、Top 18 与源码索引</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <div class="sidebar-section-title" style="margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;">
+        <span>本章大纲</span>
+        <span>约 22 分钟</span>
+      </div>
+      <ul class="toc-list">
+        <li><a class="toc-link level-h2" href="#sec-9-1">9.1 TLS 1.3 握手优化、CertificatePinner 防抓包与 mTLS 双向认证</a></li>
+        <li><a class="toc-link level-h3" href="#sec-9-1-tls">TLS 1.2 vs TLS 1.3 握手优化与 Conscrypt 兼容</a></li>
+        <li><a class="toc-link level-h3" href="#sec-9-1-pinner">CertificatePinner 证书锁定（双 Pin 容灾模板）</a></li>
+        <li><a class="toc-link level-h3" href="#sec-9-1-mtls">双向 TLS 认证（mTLS）与 okhttp-tls 配置实战</a></li>
+        <li><a class="toc-link level-h2" href="#sec-9-2">9.2 自定义 Dns 接入 HttpDNS 防劫持与 SNI 适配</a></li>
+        <li><a class="toc-link level-h2" href="#sec-9-3">9.3 并发安全无感刷 Token（Authenticator）与精准进度条</a></li>
+        <li><a class="toc-link level-h3" href="#sec-9-3-authenticator">Authenticator + 互斥锁 + Double-Check + 熔断计数</a></li>
+        <li><a class="toc-link level-h3" href="#sec-9-3-progress">上传 &amp; 下载精准进度条（ForwardingSink / ForwardingSource）</a></li>
+      </ul>
+    </aside>
+
+    <main class="main-content">
+      <div class="content-container">
+        <div class="breadcrumb">
+          <a href="../index.html">📖 全书封面</a>
+          <span>/</span>
+          <span>第 09 章 · 安全、HttpDNS 与鉴权</span>
+          <span>·</span>
+          <span class="read-time-pill">预计阅读 22 分钟</span>
+        </div>
+
+        <section class="hero module-hero">
+          <div class="hero-tags">
+            <span class="hero-tag">第三篇 · 第 9 章</span>
+            <span class="hero-tag">OkHttp 4.12.x 源码基准</span><span class="hero-tag">Kotlin 工程实战</span>
+          </div>
+          <h1>第 9 章：TLS 1.3 安全实战、HttpDNS 防劫持、无感刷 Token 与进度条</h1>
+          <p class="hero-desc">全面覆盖移动端网络安全与高频生产组件：TLS 1.3 1-RTT 握手优化、CertificatePinner 双 Pin 容灾防抓包、ResilientHttpDns 防劫持与 SNI 适配、mTLS 双向认证、Authenticator 互斥锁 + Double-Check 并发安全刷 Token、ForwardingSink/Source 节流进度条。</p>
+        </section>
+
+<div class="callout note">
+  <div class="callout-title">🎯 本章核心问题（带着问题读源码）</div>
+  <ol>
+    <li>TLS 1.3 相比 TLS 1.2 如何省掉 1 个宝贵的 RTT？如果只给 <code>CertificatePinner</code> 写死单个叶子证书 Pin，证书到期轮换时会引发什么灾难级线上事故？</li>
+    <li>接入 HttpDNS 时，为什么绝对不能把 URL 里的域名硬替换成 IP 再塞 <code>Host</code> 头？通过实现原生 <code>Dns</code> 接口如何既防劫持又完整保留 TLS SNI 与证书域名校验？</li>
+    <li>首屏并发发出 8 个接口同时遇到 <code>401 Unauthorized</code>，如何用 <code>Authenticator</code> + 互斥锁 + Double-Check + <code>priorResponse</code> 熔断实现并发安全的无感刷 Token，避免“刷新风暴”与“401 死循环”？</li>
+    <li>为什么监听下载进度必须用 <code>ForwardingSource</code> 挂在 <code>NetworkInterceptor</code> 里，并且一定要对 UI 回调做时间节流？</li>
+  </ol>
+</div>
+
+<section class="doc-section" id="sec-9-1">
+  <h2>9.1 TLS 1.3 握手优化、<code>CertificatePinner</code> 防抓包与 mTLS 双向认证</h2>
+
+  <div class="diagram-card">
+    <svg viewBox="0 0 920 355" width="920" height="355" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OkHttp TLS 1.3 + HttpDNS + CertificatePinner + 并发安全 TokenAuthenticator 安全链路全景图">
+      <defs>
+        <marker id="s-sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+        </marker>
+        <marker id="s-em" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+        </marker>
+        <marker id="s-amb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="920" height="355" rx="14" fill="#0f172a"/>
+      <text x="460" y="28" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700" font-family="system-ui, sans-serif">移动端高安全与高可用网络四道防线（HttpDNS · TLS 1.3 · 双 Pin · 并发鉴权）</text>
+
+      <!-- 4 Pillars -->
+      <rect x="24" y="52" width="204" height="278" rx="10" fill="#1e293b" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="126" y="76" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="700">① ResilientHttpDns</text>
+      <rect x="38" y="90" width="176" height="58" rx="6" fill="#0f172a" stroke="#475569"/>
+      <text x="126" y="110" text-anchor="middle" fill="#e2e8f0" font-size="10.2" font-weight="700">实现原生 okhttp3.Dns</text>
+      <text x="126" y="127" text-anchor="middle" fill="#94a3b8" font-size="9.5">内存缓存 0ms 返回多 IP</text>
+      <text x="126" y="141" text-anchor="middle" fill="#38bdf8" font-size="9.5">异常瞬时降级 Dns.SYSTEM</text>
+      <text x="38" y="174" fill="#cbd5e1" font-size="9.8">✓ 彻底防运营商 DNS 劫持</text>
+      <text x="38" y="194" fill="#cbd5e1" font-size="9.8">✓ 自动保留原始 TLS SNI</text>
+      <text x="38" y="214" fill="#cbd5e1" font-size="9.8">✓ 多 IP 无缝接入 RouteSelector</text>
+      <text x="38" y="234" fill="#cbd5e1" font-size="9.8">✓ Cookie 域策略完全不受损</text>
+      <rect x="38" y="256" width="176" height="58" rx="6" fill="#4c0519" stroke="#f43f5e"/>
+      <text x="126" y="276" text-anchor="middle" fill="#fda4af" font-size="10" font-weight="700">❌ 严禁 URL 硬替换 IP</text>
+      <text x="126" y="294" text-anchor="middle" fill="#ffe4e6" font-size="9.2">丢 SNI → CDN 返回错证书</text>
+      <text x="126" y="307" text-anchor="middle" fill="#ffe4e6" font-size="9.2">触发 SSLPeerUnverified</text>
+
+      <rect x="246" y="52" width="204" height="278" rx="10" fill="#1e293b" stroke="#10b981" stroke-width="1.4"/>
+      <text x="348" y="76" text-anchor="middle" fill="#34d399" font-size="12" font-weight="700">② TLS 1.3 + Conscrypt</text>
+      <rect x="260" y="90" width="176" height="58" rx="6" fill="#0f172a" stroke="#475569"/>
+      <text x="348" y="110" text-anchor="middle" fill="#e2e8f0" font-size="10.2" font-weight="700">MODERN_TLS 默认优先</text>
+      <text x="348" y="127" text-anchor="middle" fill="#34d399" font-size="9.5">完整握手 2-RTT → 1-RTT</text>
+      <text x="348" y="141" text-anchor="middle" fill="#94a3b8" font-size="9.5">默认 ECDHE 前向保密</text>
+      <text x="260" y="174" fill="#cbd5e1" font-size="9.8">✓ 剔除 RSA/SHA-1/RC4/CBC</text>
+      <text x="260" y="194" fill="#cbd5e1" font-size="9.8">✓ Android 10+ 原生零依赖</text>
+      <text x="260" y="214" fill="#cbd5e1" font-size="9.8">✓ 低版本引 Conscrypt 提速 30%</text>
+      <text x="260" y="234" fill="#cbd5e1" font-size="9.8">✓ mTLS 支持金融级双向验签</text>
+      <rect x="260" y="256" width="176" height="58" rx="6" fill="#064e3b" stroke="#10b981"/>
+      <text x="348" y="276" text-anchor="middle" fill="#a7f3d0" font-size="10" font-weight="700">TLS 握手内置 ALPN</text>
+      <text x="348" y="294" text-anchor="middle" fill="#d1fae5" font-size="9.2">0 额外 RTT 同时协商 h2</text>
+      <text x="348" y="307" text-anchor="middle" fill="#d1fae5" font-size="9.2">弱网首包直降 100~300ms</text>
+
+      <rect x="470" y="52" width="204" height="278" rx="10" fill="#1e293b" stroke="#fbbf24" stroke-width="1.4"/>
+      <text x="572" y="76" text-anchor="middle" fill="#fcd34d" font-size="12" font-weight="700">③ 双 Pin 防 MITM 抓包</text>
+      <rect x="484" y="90" width="176" height="58" rx="6" fill="#0f172a" stroke="#475569"/>
+      <text x="572" y="110" text-anchor="middle" fill="#e2e8f0" font-size="10.2" font-weight="700">CertificatePinner</text>
+      <text x="572" y="127" text-anchor="middle" fill="#fbbf24" font-size="9.5">锁定 SPKI SHA-256 公钥指纹</text>
+      <text x="572" y="141" text-anchor="middle" fill="#94a3b8" font-size="9.5">拦截 Charles/Fiddler 伪造证书</text>
+      <text x="484" y="174" fill="#cbd5e1" font-size="9.8">✓ Pin #1：当前线上主公钥</text>
+      <text x="484" y="194" fill="#cbd5e1" font-size="9.8">✓ Pin #2：备用公钥 / 中间 CA</text>
+      <text x="484" y="214" fill="#cbd5e1" font-size="9.8">✓ 仅 Release 启用保 Debug</text>
+      <text x="484" y="234" fill="#cbd5e1" font-size="9.8">✓ 支持配置下发与到期降级</text>
+      <rect x="484" y="256" width="176" height="58" rx="6" fill="#422006" stroke="#f59e0b"/>
+      <text x="572" y="276" text-anchor="middle" fill="#fef3c7" font-size="10" font-weight="700">⚠️ 单 Pin 轮换事故警示</text>
+      <text x="572" y="294" text-anchor="middle" fill="#fde68a" font-size="9.2">叶子证书到期紧急轮换时</text>
+      <text x="572" y="307" text-anchor="middle" fill="#fde68a" font-size="9.2">无备用 Pin 会导致老版全挂!</text>
+
+      <rect x="692" y="52" width="204" height="278" rx="10" fill="#1e293b" stroke="#8b5cf6" stroke-width="1.4"/>
+      <text x="794" y="76" text-anchor="middle" fill="#c4b5fd" font-size="12" font-weight="700">④ 并发安全无感刷 Token</text>
+      <rect x="706" y="90" width="176" height="58" rx="6" fill="#0f172a" stroke="#475569"/>
+      <text x="794" y="110" text-anchor="middle" fill="#e2e8f0" font-size="10.2" font-weight="700">TokenAuthenticator</text>
+      <text x="794" y="127" text-anchor="middle" fill="#c4b5fd" font-size="9.5">401 回调自动重放无感续期</text>
+      <text x="794" y="141" text-anchor="middle" fill="#94a3b8" font-size="9.5">防并发风暴 + 防无限递归</text>
+      <text x="706" y="174" fill="#cbd5e1" font-size="9.8">① priorResponse &gt;= 2 熔断</text>
+      <text x="706" y="194" fill="#cbd5e1" font-size="9.8">② synchronized 互斥串行</text>
+      <text x="706" y="214" fill="#cbd5e1" font-size="9.8">③ 锁内 Double-Check 复用</text>
+      <text x="706" y="234" fill="#cbd5e1" font-size="9.8">④ 刷新走 Authenticator.NONE</text>
+      <rect x="706" y="256" width="176" height="58" rx="6" fill="#312e81" stroke="#8b5cf6"/>
+      <text x="794" y="276" text-anchor="middle" fill="#e0e7ff" font-size="10" font-weight="700">并发 8 请求同遇 401</text>
+      <text x="794" y="294" text-anchor="middle" fill="#c4b5fd" font-size="9.2">仅发 1 次 Refresh 请求</text>
+      <text x="794" y="307" text-anchor="middle" fill="#c4b5fd" font-size="9.2">其余 7 个直取新 Token 重放</text>
+
+      <line x1="228" y1="120" x2="244" y2="120" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#s-sky)"/>
+      <line x1="450" y1="120" x2="468" y2="120" stroke="#34d399" stroke-width="1.8" marker-end="url(#s-em)"/>
+      <line x1="674" y1="120" x2="690" y2="120" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#s-amb)"/>
+    </svg>
+    <div class="diagram-caption">图 9-1：生产级 Android 网络安全四道防线（HttpDNS / TLS 1.3 / 双 Pin / 并发无感鉴权）全景图</div>
+  </div>
+
+  <h3 id="sec-9-1-tls">TLS 1.2 vs TLS 1.3 握手优化与 <code>Conscrypt</code> 兼容</h3>
+  <ul>
+    <li><strong>TLS 1.3（Android 10+ 原生支持）</strong>：将完整握手从 TLS 1.2 的 <strong>2-RTT 压缩为 1-RTT</strong>，彻底废除 RSA 静态密钥交换、SHA-1、RC4、CBC 等弱加密套件，强制默认前向保密（ECDHE）。OkHttp 4.x 的 <code>ConnectionSpec.MODERN_TLS</code> 已默认优先协商 TLS 1.3 与 TLS 1.2。</li>
+    <li><strong>低版本 Android 兼容提速</strong>：若需在 Android 5.x~9.x 上启用最新 TLS 1.3 与 BoringSSL 优化，可引入 <code>org.conscrypt:conscrypt-android</code> 并在启动时执行 <code>Security.insertProviderAt(Conscrypt.newProvider(), 1)</code>，TLS 握手性能较老旧系统引擎提升 30%+。</li>
+    <li><strong>严禁放开全局明文与全信任证书</strong>：生产 <code>network_security_config.xml</code> 必须关闭 <code>cleartextTrafficPermitted</code>，并严禁线上保留跳过 <code>X509TrustManager</code> 校验的“信任所有证书”代码（Google Play 与应用市场安全扫描直接拒审）。</li>
+  </ul>
+
+  <h3 id="sec-9-1-pinner"><code>CertificatePinner</code> 证书锁定（双 Pin 容灾模板）</h3>
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> CertificatePinner 双 Pin 防抓包配置（主公钥 + 备用/中间 CA 公钥）</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">// ✅ 生产铁律：务必同时锁定“当前主证书 SPKI 公钥” + “备用公钥/中间 CA 公钥”，防止证书轮换全网瘫痪！
+val certPinner = CertificatePinner.Builder()
+    .add("api.example.com", "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=") // 当前主公钥 Pin
+    .add("api.example.com", "sha256/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=") // 备用/中间 CA Pin
+    .build()
+
+// 仅 Release 启用 Pinning，Debug 包保留 Charles/Proxyman 抓包调试能力
+val secureClient = NetworkClient.defaultClient.newBuilder()
+    .apply { if (!BuildConfig.DEBUG) certificatePinner(certPinner) }
+    .build()</code></pre>
+  </div>
+
+  <h3 id="sec-9-1-mtls">双向 TLS 认证（mTLS）与 <code>okhttp-tls</code> 配置实战</h3>
+  <p>金融、政企、IoT 设备鉴权常要求服务端反向校验客户端证书（Mutual TLS）。借助官方 <code>com.squareup.okhttp3:okhttp-tls</code>（<code>HandshakeCertificates</code>），可安全组合系统 CA 与企业私有 CA：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 双向 mTLS 认证配置（PKCS12 客户端证书 + 私有 CA 信任锚）</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">import okhttp3.OkHttpClient
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.decodeCertificatePem
+import java.security.KeyStore
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+
+fun buildMtlsClient(
+    baseClient: OkHttpClient,
+    clientP12Bytes: ByteArray,
+    p12Password: CharArray,
+    serverCaPem: String
+): OkHttpClient {
+    // 1. 加载客户端私钥与证书链 (KeyManager)
+    val keyStore = KeyStore.getInstance("PKCS12").apply {
+        load(clientP12Bytes.inputStream(), p12Password)
+    }
+    val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+        init(keyStore, p12Password)
+    }
+
+    // 2. 构建信任库（保留系统公共 CA + 追加信任企业私有 CA）
+    val handshakeCerts = HandshakeCertificates.Builder()
+        .addPlatformTrustedCertificates()
+        .addTrustedCertificate(serverCaPem.decodeCertificatePem())
+        .build()
+
+    val trustManager: X509TrustManager = handshakeCerts.trustManager
+    val sslContext = SSLContext.getInstance("TLS").apply {
+        init(kmf.keyManagers, arrayOf(trustManager), null)
+    }
+
+    return baseClient.newBuilder()
+        .sslSocketFactory(sslContext.socketFactory, trustManager)
+        .build()
+}</code></pre>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-9-2">
+  <h2>9.2 自定义 <code>Dns</code> 接入 HttpDNS 防劫持与 SNI 适配</h2>
+  <p>运营商 LocalDNS 普遍存在 <strong>域名劫持、跨运营商调度不准、TTL 过期卡顿、IPv6 双栈探测超时</strong> 等顽疾。实现 OkHttp 原生 <code>Dns</code> 接口接入 HttpDNS，并严格做好 <strong>“绕过 HttpDNS 自身域名防递归 + 内存缓存优先 + 异常瞬时降级 <code>Dns.SYSTEM</code>”</strong>，可将首屏 DNS 耗时稳定压至 0~5ms：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 生产级 ResilientHttpDns（防递归 + 多 IP 容灾 + 极速降级）</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">package com.example.app.network.dns
+
+import okhttp3.Dns
+import java.net.InetAddress
+import java.net.UnknownHostException
+
+interface HttpDnsProvider {
+    /** 优先命中内存缓存（0ms 非阻塞），未命中再触发短超时异步预热或同步查询 */
+    fun resolveCachedOrQuery(hostname: String): List&lt;String&gt;
+}
+
+class ResilientHttpDns(
+    private val httpDns: HttpDnsProvider,
+    private val fallback: Dns = Dns.SYSTEM
+) : Dns {
+    override fun lookup(hostname: String): List&lt;InetAddress&gt; {
+        // 1. 避免对 HttpDNS 自身服务域名递归解析造成死循环
+        if (hostname.endsWith(".httpdns.example.net")) {
+            return fallback.lookup(hostname)
+        }
+        // 2. 尝试 HttpDNS 解析（多 IP 列表直接交给 RouteSelector 自动做多机房容灾！）
+        val ips = runCatching { httpDns.resolveCachedOrQuery(hostname) }.getOrDefault(emptyList())
+        if (ips.isNotEmpty()) {
+            val addresses = ips.mapNotNull { ip -&gt;
+                runCatching { InetAddress.getByName(ip) }.getOrNull()
+            }
+            if (addresses.isNotEmpty()) return addresses
+        }
+        // 3. 任何超时、异常或空结果立刻无感降级系统 DNS，绝不阻断业务请求
+        return try {
+            fallback.lookup(hostname)
+        } catch (e: Exception) {
+            throw UnknownHostException("DNS lookup failed for $hostname").apply { initCause(e) }
+        }
+    }
+}</code></pre>
+  </div>
+
+  <div class="callout warn">
+    <div class="callout-title">⚠️ 致命反模式：千万不要把 URL 里的域名硬改成 IP 再加 <code>Host</code> 头！</div>
+    <p>把 <code>https://api.example.com/v1</code> 硬改成 <code>https://1.2.3.4/v1</code> + <code>Host: api.example.com</code> 会直接破坏三件事：① HTTPS 握手阶段 <strong>SNI（Server Name Indication）</strong> 变成空或 IP，多租户 CDN 节点返回默认错误证书导致 <code>SSLPeerUnverifiedException</code>；② 证书 <code>HostnameVerifier</code> 校验失败；③ Cookie 域匹配与 HTTP/2 连接合并全部失效。<strong>永远只通过实现 <code>okhttp3.Dns</code> 接入 HttpDNS！</strong></p>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-9-3">
+  <h2>9.3 并发安全无感刷 Token（<code>Authenticator</code>）与精准进度条</h2>
+
+  <h3 id="sec-9-3-authenticator"><code>Authenticator</code> + 互斥锁 + Double-Check + 熔断计数</h3>
+  <p>当首屏并发发起 8 个接口且 AccessToken 刚好过期，8 个请求会同时收到 <code>401 Unauthorized</code> 并并发涌入 <code>Authenticator.authenticate()</code>！工业级实现必须具备 <strong>四道保险</strong>：① 统计 <code>priorResponse</code> 深度做熔断上限（防服务端故障导致无限循环刷到 20 次）；② 加互斥锁串行刷新；③ 锁内做 <strong>Double-Check（对比失败请求携带的旧 Token 与本地最新 Token）</strong>，后到线程直接复用刚刷新的新 Token；④ 刷新接口必须走<strong>无 <code>Authenticator</code>（<code>Authenticator.NONE</code>）的独立派生 Client</strong> 防止递归死锁！</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 生产级并发安全 TokenAuthenticator（Double-Check + 熔断保护）</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">class TokenAuthenticator(
+    private val tokenStore: TokenStore,
+    private val refreshApi: RefreshTokenService // ⚠️ 底层必须使用 authRefreshClient (Authenticator.NONE)
+) : Authenticator {
+
+    private val lock = Any()
+
+    override fun authenticate(route: Route?, response: Response): Request? {
+        // 保险 ①：熔断保护 — 单次调用链最多自动 401 重试 2 次，杜绝服务端异常引发死循环
+        if (responseCount(response) &gt;= 2) return null
+
+        val failedToken = response.request.header("Authorization")?.removePrefix("Bearer ")
+
+        synchronized(lock) {
+            val currentToken = tokenStore.accessToken()
+            // 保险 ②：Double-Check — 若另一条并发线程刚刷新完 Token，直接拿新 Token 重放！
+            if (!currentToken.isNullOrEmpty() &amp;&amp; currentToken != failedToken) {
+                return response.request.newBuilder()
+                    .header("Authorization", "Bearer $currentToken")
+                    .build()
+            }
+
+            // 保险 ③：仅有第一个抢到锁的线程同步执行一次真实刷新
+            val newToken = runCatching { refreshApi.refreshSync(tokenStore.refreshToken()) }.getOrNull()
+            if (newToken.isNullOrEmpty()) {
+                tokenStore.clearAndNavigateToLogin() // RefreshToken 也失效，登出并停止重试
+                return null
+            }
+            tokenStore.saveAccessToken(newToken)
+            return response.request.newBuilder()
+                .header("Authorization", "Bearer $newToken")
+                .build()
+        }
+    }
+
+    private fun responseCount(response: Response): Int {
+        var count = 1
+        var prior = response.priorResponse
+        while (prior != null) {
+            count++
+            prior = prior.priorResponse
+        }
+        return count
+    }
+}</code></pre>
+  </div>
+
+  <h3 id="sec-9-3-progress">上传 &amp; 下载精准进度条（<code>ForwardingSink</code> / <code>ForwardingSource</code>）</h3>
+  <p>基于 Okio 装饰器基类实现真实传输字节进度监听时，牢记两条生产铁律：① <strong>下载进度包装必须注册在 <code>addNetworkInterceptor()</code></strong>，才能拿到未经过 <code>BridgeInterceptor</code> 透明解压前的真实 <code>Content-Length</code>（避开 <code>-1</code> 陷阱）；② <strong>必须做时间或百分比节流（如每 80ms 回调一次）</strong>，否则高速 Wi-Fi 下每秒上千次 8KB 回调会把主线程 UI 进度条刷新拖垮掉帧！</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 支持 80ms 节流的 ProgressResponseBody（下载）与 ProgressRequestBody（上传）</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">fun interface ProgressListener {
+    fun onProgress(bytesTransferred: Long, contentLength: Long, done: Boolean)
+}
+
+/** 1. 下载进度：务必在 addNetworkInterceptor() 中包装，拿到压缩前真实 Content-Length */
+class ProgressResponseBody(
+    private val delegate: ResponseBody,
+    private val listener: ProgressListener
+) : ResponseBody() {
+    private var bufferedSource: BufferedSource? = null
+
+    override fun contentType(): MediaType? = delegate.contentType()
+    override fun contentLength(): Long = delegate.contentLength()
+
+    override fun source(): BufferedSource {
+        if (bufferedSource == null) {
+            bufferedSource = object : ForwardingSource(delegate.source()) {
+                var totalBytesRead = 0L
+                var lastEmitNs = 0L
+
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    val bytesRead = super.read(sink, byteCount)
+                    val done = bytesRead == -1L
+                    if (!done) totalBytesRead += bytesRead
+                    val now = System.nanoTime()
+                    // 80ms 节流 + 完成必回调，避免主线程频繁刷新卡顿
+                    if (done || now - lastEmitNs &gt; 80_000_000L) {
+                        lastEmitNs = now
+                        listener.onProgress(totalBytesRead, delegate.contentLength(), done)
+                    }
+                    return bytesRead
+                }
+            }.buffer()
+        }
+        return bufferedSource!!
+    }
+}
+
+/** 2. 上传进度：包装 RequestBody 的 BufferedSink（注意结束后必须 flush()） */
+class ProgressRequestBody(
+    private val delegate: RequestBody,
+    private val listener: ProgressListener
+) : RequestBody() {
+    override fun contentType(): MediaType? = delegate.contentType()
+    override fun contentLength(): Long = delegate.contentLength()
+
+    override fun writeTo(sink: BufferedSink) {
+        val total = contentLength()
+        val countingSink = object : ForwardingSink(sink) {
+            var bytesWritten = 0L
+            var lastEmitNs = 0L
+
+            override fun write(source: Buffer, byteCount: Long) {
+                super.write(source, byteCount)
+                bytesWritten += byteCount
+                val now = System.nanoTime()
+                val done = total &gt; 0 &amp;&amp; bytesWritten &gt;= total
+                if (done || now - lastEmitNs &gt; 80_000_000L) {
+                    lastEmitNs = now
+                    listener.onProgress(bytesWritten, total, done)
+                }
+            }
+        }
+        val buffered = countingSink.buffer()
+        delegate.writeTo(buffered)
+        buffered.flush() // ⚠️ 必须 flush，把缓冲尾部刷入底层 Socket Sink！
+    }
+}</code></pre>
+  </div>
+</section>
+
+<div class="callout tip">
+  <div class="callout-title">✅ 本章核心速记 / 实践检查清单</div>
+  <ul>
+    <li><strong>TLS 与防抓包</strong>：默认开启 TLS 1.3（省 1 RTT）；<code>CertificatePinner</code> 必须配置双 Pin（主公钥 + 备用/中间 CA）且仅在 Release 启用；金融双向认证使用 <code>okhttp-tls</code>。</li>
+    <li><strong>HttpDNS 规范</strong>：永远实现原生 <code>okhttp3.Dns</code> 接口并保留 <code>Dns.SYSTEM</code> 极速降级，严禁 URL 域名硬替换为 IP 破坏 SNI。</li>
+    <li><strong>无感刷 Token</strong>：<code>TokenAuthenticator</code> 必须同时具备 <code>priorResponse &gt;= 2</code> 熔断、<code>synchronized</code> + Double-Check 与无 <code>Authenticator</code> 的独立刷新 Client。</li>
+    <li><strong>精准进度条</strong>：下载进度挂在 <code>NetworkInterceptor</code> 中用 <code>ForwardingSource</code>，上传用 <code>ForwardingSink</code> 并在结尾 <code>flush()</code>，两者均需 80ms 级 UI 节流。</li>
+  </ul>
+</div>
+
+
+        <nav class="page-pager" aria-label="章节翻页">
+  <a class="pager-card" href="./08-okio-zerocopy-timeout.html"><span class="pager-label">← 上一章</span><span class="pager-title">第 8 章：Okio 8KB Segment 零拷贝引擎与 AsyncTimeout 看门狗源码</span></a>
+  <a class="pager-card next" href="./10-perf-pitfalls-appendix.html"><span class="pager-label">下一章 →</span><span class="pager-title">第 10 章：弱网排障决策树、Top 18 线上踩坑与 20 类源码索引</span></a>
+</nav>
+
+        <footer class="manual-footer">
+          <p><strong>OkHttp 4.x 权威指南：源码架构、协议内核与性能调优</strong> · <a href="../index.html" style="color:var(--accent);text-decoration:none;font-weight:700;">返回电子书封面与总目录</a></p>
+          <p>按 <code>⌘K</code> / <code>Ctrl+K</code> 可跨全书 10 章实时检索源码类名、架构图与踩坑点。</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-label="全书搜索">
+    <div class="search-dialog">
+      <div class="search-input-wrap">
+        <span>🔍</span>
+        <input id="search-input" type="text" data-hint="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." placeholder="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." autocomplete="off" />
+        <button id="search-close" class="icon-btn" type="button" style="height:28px;padding:0 10px;font-size:0.78rem;">ESC</button>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <button id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部">↑</button>
+
+  <script src="../assets/search-index.js"></script>
+  <script src="../assets/app.js"></script>
+  <script src="../assets/extra.js"></script>
+</body>
+</html>

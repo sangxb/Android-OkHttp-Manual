@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-font="md">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="拆解 readyAsyncCalls / runningAsyncCalls / runningSyncCalls 三大队列与零核心 SynchronousQueue 线程池设计，精读 promoteAndExecute() 锁外派发防死锁与 AtomicInteger 单域计数优化，并给出解决高并发图片/Feed 阻塞的自定义 Dispatcher 实战。" />
+  <title>第 2 章：Dispatcher 并发调度引擎与双阈值流控源码深潜 · OkHttp 4.x 深度指南</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+</head>
+<body data-base=".." data-book-id="android-okhttp-manual" data-chapter-slug="02-dispatcher-concurrency.html" data-chapter-title="第 2 章：Dispatcher 并发调度引擎与双阈值流控源码深潜">
+  <div id="reading-progress" aria-hidden="true"></div>
+
+  <header class="top-header">
+    <div class="header-left">
+      <button id="menu-btn" class="menu-btn" aria-label="打开书目导航">☰</button>
+      <a class="brand" href="../index.html">
+        <span>OkHttp 4.x 深度指南</span>
+        <span class="brand-badge">4.12.x 电子书版</span>
+      </a>
+      <span class="header-chapter-pill">第 02 / 10 章 · Dispatcher 并发调度</span>
+    </div>
+    <div class="header-right">
+      <button id="search-trigger" class="search-trigger" type="button" aria-label="全书搜索">
+        <span>🔍 <span class="search-text">全书搜索源码 / 踩坑...</span></span>
+        <span class="search-kbd">⌘K</span>
+      </button>
+      <button id="font-toggle" class="icon-btn" type="button" aria-label="调整字号">字号 A</button>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换主题">🌙 暗黑</button>
+    </div>
+  </header>
+
+  <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+  <div class="layout" id="top">
+    <aside id="sidebar" class="sidebar" aria-label="全书目录与本章大纲">
+      <div class="book-progress-bar">
+        <span>📚 阅读进度</span>
+        <strong id="book-progress-text" data-total="10">已读 0 / 10 章</strong>
+      </div>
+      <ul class="module-nav-list" style="margin-bottom:10px;padding-bottom:8px;"><li><a class="module-nav-link" href="../index.html"><span class="mod-num">📖</span><span>返回电子书封面与总目录</span></a></li></ul>
+      <details class="sidebar-part" open><summary>第一篇：核心架构、调度器与拦截器责任链</summary><ul><li data-track-slug="01-architecture-eventlistener.html"><a class="module-nav-link " href="./01-architecture-eventlistener.html"><span class="mod-num">01</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">架构与 EventListener</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="02-dispatcher-concurrency.html"><a class="module-nav-link current" href="./02-dispatcher-concurrency.html"><span class="mod-num">02</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Dispatcher 并发调度</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="03-interceptor-chain-builtin.html"><a class="module-nav-link " href="./03-interceptor-chain-builtin.html"><span class="mod-num">03</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">洋葱责任链与拦截器</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第二篇：连接池、HTTP/2、缓存与 Okio 零拷贝内核</summary><ul><li data-track-slug="04-retry-bridge-callserver.html"><a class="module-nav-link " href="./04-retry-bridge-callserver.html"><span class="mod-num">04</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">重试、桥接与编解码</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="05-connection-pool-finder.html"><a class="module-nav-link " href="./05-connection-pool-finder.html"><span class="mod-num">05</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">寻址与连接池内核</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="06-http2-multiplexing.html"><a class="module-nav-link " href="./06-http2-multiplexing.html"><span class="mod-num">06</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP/2 多路复用引擎</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="07-http-cache-disklru.html"><a class="module-nav-link " href="./07-http-cache-disklru.html"><span class="mod-num">07</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP 缓存与 DiskLru</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="08-okio-zerocopy-timeout.html"><a class="module-nav-link " href="./08-okio-zerocopy-timeout.html"><span class="mod-num">08</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Okio 零拷贝与看门狗</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第三篇：网络安全、弱网调优与线上排障宝典</summary><ul><li data-track-slug="09-tls-httpdns-auth-progress.html"><a class="module-nav-link " href="./09-tls-httpdns-auth-progress.html"><span class="mod-num">09</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">安全、HttpDNS 与鉴权</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="10-perf-pitfalls-appendix.html"><a class="module-nav-link " href="./10-perf-pitfalls-appendix.html"><span class="mod-num">10</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">排障、Top 18 与源码索引</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <div class="sidebar-section-title" style="margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;">
+        <span>本章大纲</span>
+        <span>约 20 分钟</span>
+      </div>
+      <ul class="toc-list">
+        <li><a class="toc-link level-h2" href="#sec-2-1">2.1 三大队列模型与无界 SynchronousQueue 线程池设计精髓</a></li>
+        <li><a class="toc-link level-h3" href="#sec-2-1-queues">三大 ArrayDeque 队列职责全景</a></li>
+        <li><a class="toc-link level-h3" href="#sec-2-1-executor">为什么线程池是 ThreadPoolExecutor(0, MAX_VALUE, 60s, SynchronousQueue)？</a></li>
+        <li><a class="toc-link level-h2" href="#sec-2-2">2.2 promoteAndExecute() 锁外派发与单域计数源码深潜</a></li>
+        <li><a class="toc-link level-h3" href="#sec-2-2-source">逐行精读 enqueue() / promoteAndExecute() / finished()</a></li>
+        <li><a class="toc-link level-h3" href="#sec-2-2-asynccall">AsyncCall.run() 异常处理与线程命名追踪</a></li>
+        <li><a class="toc-link level-h2" href="#sec-2-3">2.3 动态调优与自定义 Dispatcher 实战：根治高并发图片阻塞</a></li>
+        <li><a class="toc-link level-h3" href="#sec-2-3-tuning">不同业务场景的 Dispatcher 调优配方</a></li>
+        <li><a class="toc-link level-h3" href="#sec-2-3-custom">生产实战：核心 API 与图片下载隔离的自定义 Dispatcher 方案</a></li>
+      </ul>
+    </aside>
+
+    <main class="main-content">
+      <div class="content-container">
+        <div class="breadcrumb">
+          <a href="../index.html">📖 全书封面</a>
+          <span>/</span>
+          <span>第 02 章 · Dispatcher 并发调度</span>
+          <span>·</span>
+          <span class="read-time-pill">预计阅读 20 分钟</span>
+        </div>
+
+        <section class="hero module-hero">
+          <div class="hero-tags">
+            <span class="hero-tag">第一篇 · 第 2 章</span>
+            <span class="hero-tag">OkHttp 4.12.x 源码基准</span><span class="hero-tag">Kotlin 工程实战</span>
+          </div>
+          <h1>第 2 章：Dispatcher 并发调度引擎与双阈值流控源码深潜</h1>
+          <p class="hero-desc">拆解 readyAsyncCalls / runningAsyncCalls / runningSyncCalls 三大队列与零核心 SynchronousQueue 线程池设计，精读 promoteAndExecute() 锁外派发防死锁与 AtomicInteger 单域计数优化，并给出解决高并发图片/Feed 阻塞的自定义 Dispatcher 实战。</p>
+        </section>
+
+<div class="callout note">
+  <div class="callout-title">🎯 本章核心问题（带着问题读源码）</div>
+  <ol>
+    <li>为什么 OkHttp <code>Dispatcher</code> 内置线程池把核心线程数设为 0、最大线程数设为 <code>Integer.MAX_VALUE</code> 且队列采用 <code>SynchronousQueue</code>？高并发下不会线程爆炸 OOM 吗？</li>
+    <li><code>Dispatcher.promoteAndExecute()</code> 为什么不直接在 <code>synchronized(this)</code> 锁内把任务丢进线程池，而要先收集到局部变量 <code>executableCalls</code> 再到锁外派发？</li>
+    <li>OkHttp 4.x 是如何用 <code>AtomicInteger</code> 在 O(1) 时间内统计单域名并发数，避免每次调度遍历 <code>runningAsyncCalls</code> 的？</li>
+    <li>为什么接入了支持 100 并发流的 HTTP/2 后，首页 Feed 列表同时加载 15 张图片依然出现明显排队卡顿？该如何通过自定义 <code>Dispatcher</code> 彻底根治？</li>
+  </ol>
+</div>
+
+<section class="doc-section" id="sec-2-1">
+  <h2>2.1 三大队列模型与无界 <code>SynchronousQueue</code> 线程池设计精髓</h2>
+  <p>当你调用 <code>client.newCall(request).enqueue(callback)</code> 时，请求并非直接扔进线程池听天由命，而是进入 <code>Dispatcher</code> 的 <strong>“三队列 + 双阈值流控状态机”</strong>。它是 OkHttp 在移动设备有限 CPU、内存和蜂窝网络带宽下实现高吞吐与防雪崩的第一道闸门。</p>
+
+  <h3 id="sec-2-1-queues">三大 <code>ArrayDeque</code> 队列职责全景</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>队列字段</th>
+          <th>元素类型</th>
+          <th>核心职责与生命周期</th>
+          <th>是否受 64/5 流控</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>readyAsyncCalls</code></td>
+          <td><code>ArrayDeque&lt;AsyncCall&gt;</code></td>
+          <td>异步等待队列。当全局并发达到 <code>maxRequests</code> 或同 Host 并发达到 <code>maxRequestsPerHost</code> 时，新入队的异步请求在此按 FIFO 顺序排队等待晋升。</td>
+          <td>✅ 严格受控</td>
+        </tr>
+        <tr>
+          <td><code>runningAsyncCalls</code></td>
+          <td><code>ArrayDeque&lt;AsyncCall&gt;</code></td>
+          <td>正在 <code>executorService</code> 中运行的异步请求（包含刚被取消但 <code>finally</code> 尚未执行完毕的请求）。结束后在 <code>finished()</code> 中移出并触发下一次晋升。</td>
+          <td>✅ 严格受控</td>
+        </tr>
+        <tr>
+          <td><code>runningSyncCalls</code></td>
+          <td><code>ArrayDeque&lt;RealCall&gt;</code></td>
+          <td>正在调用方自身线程阻塞执行的同步请求（<code>call.execute()</code>）。仅用于 <code>runningCallsCount()</code> 统计、<code>idleCallback</code> 空闲通知与 <code>cancelAll()</code> 全局取消。</td>
+          <td>❌ 不受双阈值限制</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 id="sec-2-1-executor">为什么线程池是 <code>ThreadPoolExecutor(0, MAX_VALUE, 60s, SynchronousQueue)</code>？</h3>
+  <p>初看 <code>Dispatcher.executorService</code> 的源码构造参数，很多开发者会大吃一惊：这不就是阿里巴巴规约明令禁止的 <code>CachedThreadPool</code> 吗？为什么 OkHttp 敢这样写？</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> okhttp3/Dispatcher.kt — 默认线程池构造源码</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">@get:Synchronized
+@get:JvmName("executorService") val executorService: ExecutorService
+  get() {
+    if (executorServiceOrNull == null) {
+      executorServiceOrNull = ThreadPoolExecutor(
+        0,                         // corePoolSize = 0：闲置后不留任何常驻线程，省内存！
+        Int.MAX_VALUE,             // maximumPoolSize = MAX_VALUE：不靠线程池做并发封顶
+        60, TimeUnit.SECONDS,      // keepAliveTime = 60s：App 切后台 1 分钟自动回收全部网络线程
+        SynchronousQueue(),        // 零容量移交队列：只要通过外层流控，零排队延迟立刻执行！
+        threadFactory("$okHttpName Dispatcher", false)
+      )
+    }
+    return executorServiceOrNull!!
+  }</code></pre>
+  </div>
+
+  <p>答案极其优雅：<strong>真正的并发上限（默认 64）已经由外层 <code>Dispatcher</code> 的 <code>maxRequests</code> 牢牢封顶！</strong>正因为外层已经把同时提交给线程池的任务数卡死在 64 以内，线程池内部反而应该彻底放开：</p>
+  <ul>
+    <li><strong>零二次排队延迟</strong>：因为队列是容量为 0 的 <code>SynchronousQueue</code>，只要某个请求通过了 <code>promoteAndExecute()</code> 的双阈值准入，它要么立刻复用空闲工作线程，要么立刻拉起新线程执行，绝不会在线程池的阻塞队列里再挨一次队。</li>
+    <li><strong>零后台常驻内存开销</strong>：<code>corePoolSize = 0</code> 配合 <code>60s</code> 空闲存活时间，确保当用户停止操作或 App 进入后台 1 分钟后，所有网络工作线程自动销毁，释放每个线程约 1MB 的虚拟栈空间。</li>
+    <li><strong>可控降级</strong>：如果你通过 <code>Dispatcher(customExecutor)</code> 传入了有界线程池，一旦发生 <code>RejectedExecutionException</code>，<code>AsyncCall.executeOn()</code> 也会安全捕获并回调 <code>responseCallback.onFailure()</code> 与 <code>dispatcher.finished(this)</code>，绝不泄漏计数。</li>
+  </ul>
+
+  <div class="diagram-card">
+    <svg viewBox="0 0 920 395" width="920" height="395" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OkHttp Dispatcher 三队列与双阈值并发调度流程图">
+      <defs>
+        <marker id="d-sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+        </marker>
+        <marker id="d-em" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+        </marker>
+        <marker id="d-amb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+        </marker>
+        <marker id="d-purp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#a78bfa"/>
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="920" height="395" rx="14" fill="#0f172a"/>
+      <text x="460" y="30" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700" font-family="system-ui, sans-serif">Dispatcher 三大队列、AtomicInteger 单域计数与无死锁晋升状态机</text>
+
+      <!-- Async Entry -->
+      <rect x="26" y="54" width="150" height="58" rx="8" fill="#1e3a5f" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="101" y="79" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">call.enqueue()</text>
+      <text x="101" y="98" text-anchor="middle" fill="#93c5fd" font-size="10.5" font-family="monospace">封装 AsyncCall</text>
+
+      <!-- readyAsyncCalls -->
+      <rect x="218" y="54" width="212" height="82" rx="8" fill="#1e293b" stroke="#fbbf24" stroke-width="1.4"/>
+      <text x="324" y="76" text-anchor="middle" fill="#fcd34d" font-size="12" font-weight="700" font-family="monospace">readyAsyncCalls</text>
+      <text x="324" y="95" text-anchor="middle" fill="#cbd5e1" font-size="10.5">ArrayDeque 等待队列</text>
+      <text x="324" y="114" text-anchor="middle" fill="#94a3b8" font-size="10">入队时复用同 Host 的</text>
+      <text x="324" y="128" text-anchor="middle" fill="#fbbf24" font-size="10" font-family="monospace">callsPerHost: AtomicInteger</text>
+
+      <line x1="176" y1="83" x2="216" y2="83" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#d-sky)"/>
+
+      <!-- Decision Gate -->
+      <rect x="472" y="48" width="212" height="94" rx="8" fill="#312e81" stroke="#a78bfa" stroke-width="1.5"/>
+      <text x="578" y="70" text-anchor="middle" fill="#e0e7ff" font-size="11.5" font-weight="700">promoteAndExecute() 准入闸门</text>
+      <text x="578" y="91" text-anchor="middle" fill="#c4b5fd" font-size="10.5" font-family="monospace">① runningAsync.size &lt; 64</text>
+      <text x="578" y="109" text-anchor="middle" fill="#c4b5fd" font-size="10.5" font-family="monospace">② callsPerHost.get() &lt; 5</text>
+      <text x="578" y="130" text-anchor="middle" fill="#94a3b8" font-size="10">双条件满足 → 移出并 increment</text>
+
+      <line x1="430" y1="95" x2="470" y2="95" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#d-amb)"/>
+
+      <!-- runningAsyncCalls -->
+      <rect x="720" y="54" width="176" height="82" rx="8" fill="#064e3b" stroke="#34d399" stroke-width="1.5"/>
+      <text x="808" y="76" text-anchor="middle" fill="#a7f3d0" font-size="12" font-weight="700" font-family="monospace">runningAsyncCalls</text>
+      <text x="808" y="96" text-anchor="middle" fill="#d1fae5" font-size="10.5">锁内登记运行队列</text>
+      <text x="808" y="114" text-anchor="middle" fill="#6ee7b7" font-size="10" font-family="monospace">锁外调用 executeOn()</text>
+      <text x="808" y="129" text-anchor="middle" fill="#a7f3d0" font-size="10">彻底杜绝回调重入死锁</text>
+
+      <line x1="684" y1="95" x2="718" y2="95" stroke="#34d399" stroke-width="1.8" marker-end="url(#d-em)"/>
+
+      <!-- ExecutorService -->
+      <rect x="520" y="176" width="376" height="86" rx="8" fill="#172033" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="708" y="198" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="700">ExecutorService (ThreadPoolExecutor)</text>
+      <text x="708" y="218" text-anchor="middle" fill="#cbd5e1" font-size="10.5" font-family="monospace">core=0, max=MAX_VALUE, keepAlive=60s, SynchronousQueue</text>
+      <text x="708" y="238" text-anchor="middle" fill="#94a3b8" font-size="10.5">执行 AsyncCall.run() → getResponseWithInterceptorChain()</text>
+      <text x="708" y="254" text-anchor="middle" fill="#fbbf24" font-size="10">finally { dispatcher.finished(this) }</text>
+
+      <line x1="808" y1="136" x2="808" y2="174" stroke="#34d399" stroke-width="1.8" marker-end="url(#d-em)"/>
+
+      <!-- Feedback loop finished() -->
+      <path d="M 520 218 L 324 218 L 324 138" fill="none" stroke="#a78bfa" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#d-purp)"/>
+      <rect x="336" y="194" width="172" height="44" rx="6" fill="#1e1b4b" stroke="#8b5cf6"/>
+      <text x="422" y="213" text-anchor="middle" fill="#ddd6fe" font-size="10.5" font-weight="700">finished() 递归唤醒</text>
+      <text x="422" y="229" text-anchor="middle" fill="#c4b5fd" font-size="9.5" font-family="monospace">decrement + promoteAndExecute()</text>
+
+      <!-- Sync Path (Bottom) -->
+      <rect x="26" y="294" width="870" height="80" rx="10" fill="#1e293b" stroke="#475569" stroke-width="1.2"/>
+      <text x="46" y="318" fill="#e2e8f0" font-size="12" font-weight="700">同步路径：call.execute()（直接运行在调用方线程，绕过 64/5 双阈值与 ExecutorService）</text>
+      <rect x="46" y="329" width="180" height="30" rx="6" fill="#0f172a" stroke="#64748b"/>
+      <text x="136" y="348" text-anchor="middle" fill="#cbd5e1" font-size="11" font-family="monospace">dispatcher.executed(this)</text>
+      <rect x="270" y="329" width="220" height="30" rx="6" fill="#0f172a" stroke="#38bdf8"/>
+      <text x="380" y="348" text-anchor="middle" fill="#7dd3fc" font-size="11" font-family="monospace">runningSyncCalls.add(call)</text>
+      <rect x="534" y="329" width="190" height="30" rx="6" fill="#0f172a" stroke="#34d399"/>
+      <text x="629" y="348" text-anchor="middle" fill="#a7f3d0" font-size="11" font-family="monospace">直接执行拦截器责任链</text>
+      <rect x="760" y="329" width="120" height="30" rx="6" fill="#0f172a" stroke="#a78bfa"/>
+      <text x="820" y="348" text-anchor="middle" fill="#ddd6fe" font-size="11" font-family="monospace">finished(this)</text>
+      <line x1="226" y1="344" x2="268" y2="344" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#d-sky)"/>
+      <line x1="490" y1="344" x2="532" y2="344" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#d-em)"/>
+      <line x1="724" y1="344" x2="758" y2="344" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#d-purp)"/>
+    </svg>
+    <div class="diagram-caption">图 2-1：OkHttp 4.12.x Dispatcher 三大队列、AtomicInteger 单域计数与无死锁晋升机制</div>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-2-2">
+  <h2>2.2 <code>promoteAndExecute()</code> 锁外派发与单域计数源码深潜</h2>
+  <p>OkHttp 4.x 在 <code>Dispatcher.kt</code> 中打磨了三个堪称并发教科书级别的源码细节：① <strong>共享 <code>AtomicInteger</code> 单域计数</strong>；② <strong>严格锁外调用 <code>executeOn()</code> 防死锁</strong>；③ <strong><code>idleCallback</code> 空闲通知也在锁外触发</strong>。</p>
+
+  <h3 id="sec-2-2-source">逐行精读 <code>enqueue()</code> / <code>promoteAndExecute()</code> / <code>finished()</code></h3>
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> okhttp3/Dispatcher.kt (4.12.x 核心源码精简注解)</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">internal fun enqueue(call: AsyncCall) {
+  synchronized(this) {
+    readyAsyncCalls.add(call)
+    // ① 非 WebSocket 请求：复用同 Host 已存在的 AtomicInteger 计数器，后续晋升 O(1) 判定！
+    //    注意：WebSocket 属于长连接，不占用同域普通 HTTP 请求的 maxRequestsPerHost 配额！
+    if (!call.call.forWebSocket) {
+      val existingCall = findExistingCallWithHost(call.host)
+      if (existingCall != null) call.reuseCallsPerHostFrom(existingCall)
+    }
+  }
+  promoteAndExecute()
+}
+
+private fun promoteAndExecute(): Boolean {
+  // ② 源码级防线：断言当前线程未持有 Dispatcher 监视器锁，防止嵌套死锁
+  this.assertThreadDoesntHoldLock()
+
+  val executableCalls = mutableListOf&lt;AsyncCall&gt;()
+  val isRunning: Boolean
+  synchronized(this) {
+    val i = readyAsyncCalls.iterator()
+    while (i.hasNext()) {
+      val asyncCall = i.next()
+      // 阈值 1：全局总并发上限（默认 64），已满则后续请求都没机会，直接 break
+      if (runningAsyncCalls.size &gt;= this.maxRequests) break
+      // 阈值 2：单域名并发上限（默认 5），仅跳过当前 Host，继续检查队列里其他 Host 的请求！
+      if (asyncCall.callsPerHost.get() &gt;= this.maxRequestsPerHost) continue
+
+      i.remove()
+      asyncCall.callsPerHost.incrementAndGet()
+      executableCalls.add(asyncCall)
+      runningAsyncCalls.add(asyncCall)
+    }
+    isRunning = runningCallsCount() &gt; 0
+  }
+
+  // ③ 核心设计：在 synchronized 锁外提交线程池！
+  //    如果放在锁内：自定义 Executor 抛 RejectedExecutionException 或同步执行回调时，
+  //    业务回调若反调 dispatcher.enqueue() / cancelAll() 或与业务锁形成 AB-BA 环路，必死锁！
+  for (i in 0 until executableCalls.size) {
+    val asyncCall = executableCalls[i]
+    asyncCall.executeOn(executorService)
+  }
+
+  return isRunning
+}
+
+// AsyncCall.run() 结束时在 finally 块触发：归还单域计数并晋升 ready 队列中的下一个请求
+internal fun finished(call: AsyncCall) {
+  call.callsPerHost.decrementAndGet()
+  finished(runningAsyncCalls, call)
+}
+
+private fun &lt;T&gt; finished(calls: Deque&lt;T&gt;, call: T) {
+  val idleCallback: Runnable?
+  synchronized(this) {
+    if (!calls.remove(call)) throw AssertionError("Call wasn't in-flight!")
+    idleCallback = this.idleCallback
+  }
+  val isRunning = promoteAndExecute()
+  // ④ 当所有异步 + 同步请求全部归零，在锁外通知 idleCallback（常用于 UI 自动化测试同步点）
+  if (!isRunning &amp;&amp; idleCallback != null) {
+    idleCallback.run()
+  }
+}</code></pre>
+  </div>
+
+  <div class="callout source">
+    <div class="callout-title">🔍 源码深挖：为什么 <code>promoteAndExecute()</code> 里遇到 <code>maxRequests</code> 是 <code>break</code>，而遇到 <code>maxRequestsPerHost</code> 是 <code>continue</code>？</div>
+    <p>这行极不起眼的 <code>break</code> vs <code>continue</code> 决定了多域名调度公平性：当全局 <code>runningAsyncCalls.size == 64</code> 时，谁都进不去，立刻 <code>break</code> 结束循环；但当 <code>api.example.com</code> 已经跑满 5 个并发而队列后面排着 <code>cdn.example.com</code> 的图片请求时，使用 <code>continue</code> 跳过被限流的 <code>api</code> 请求，让 <code>cdn</code> 请求直接插队晋升，避免单一慢域名把全 App 的其他域名全部堵死！</p>
+  </div>
+
+  <h3 id="sec-2-2-asynccall"><code>AsyncCall.run()</code> 异常处理与线程命名追踪</h3>
+  <p>每个 <code>AsyncCall</code> 在 <code>run()</code> 时都会将当前工作线程名临时改写为 <code>"OkHttp ${redactedUrl()}"</code>（脱敏去除 Query 参数防止泄露隐私），执行完 <code>finally</code> 块恢复原线程名并调用 <code>dispatcher.finished(this)</code>。这就意味着：当你抓取 Android ANR / Tombstone 线程堆栈时，只要看到线程名 <code>OkHttp https://api.example.com/...</code>，就能立刻知道该线程当时正阻塞在哪个具体接口！</p>
+</section>
+
+<section class="doc-section" id="sec-2-3">
+  <h2>2.3 动态调优与自定义 <code>Dispatcher</code> 实战：根治高并发图片阻塞</h2>
+  <p>在实际业务中，<code>Dispatcher</code> 最常引发的两类线上性能问题，都源于默认阈值 <code>maxRequestsPerHost = 5</code> 与业务流量形态不匹配：</p>
+
+  <div class="callout warn">
+    <div class="callout-title">🔥 线上高频陷阱：HTTP/2 下 <code>maxRequestsPerHost = 5</code> 导致的“假卡顿”</div>
+    <p>假设你的首页 Feeds 同时发起 4 个业务接口 + 12 张 Glide 图片（Glide 集成了 <code>OkHttpUrlLoader</code>），并且全部挂在同一个加速域名 <code>m.example.com</code> 下。尽管服务端已全量升级 <strong>HTTP/2（单条 TCP 连接支持 100 路并发流）</strong>，但 OkHttp 上层 <code>Dispatcher</code> 的 <code>maxRequestsPerHost = 5</code> 依然会把第 6~16 个请求生生拦在 <code>readyAsyncCalls</code> 队列里干等！你在第 5 章的<strong>并发与连接池交互模拟器</strong>中可以直观复现这一现象。</p>
+  </div>
+
+  <h3 id="sec-2-3-tuning">不同业务场景的 <code>Dispatcher</code> 调优配方</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>业务场景</th>
+          <th>推荐 <code>maxRequests</code></th>
+          <th>推荐 <code>maxRequestsPerHost</code></th>
+          <th>架构补充建议</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>纯 HTTP/1.1 传统接口</strong></td>
+          <td>64</td>
+          <td>5 ~ 8</td>
+          <td>HTTP/1.1 每个并发独占 1 条物理 TCP，单域开太大反而引发大量冷握手与连接淘汰抖动。</td>
+        </tr>
+        <tr>
+          <td><strong>HTTP/2 主域名（Feeds + 多并发 API）</strong></td>
+          <td>64 ~ 96</td>
+          <td>12 ~ 16</td>
+          <td>单条 H2 TCP 即可复用百流，适当放大单域并发可大幅压缩首屏瀑布流总耗时。</td>
+        </tr>
+        <tr>
+          <td><strong>图片加载 / 短视频预加载（Glide/ExoPlayer）</strong></td>
+          <td>32 ~ 64</td>
+          <td>10 ~ 16</td>
+          <td><strong>强烈建议图片 CDN 与核心 API 域名分离</strong>；若必须同域，应使用独立派生 <code>Dispatcher</code> 防止图片预加载饿死登录/支付核心接口。</td>
+        </tr>
+        <tr>
+          <td><strong>后台大文件下载 / 埋点上报</strong></td>
+          <td>16 ~ 32</td>
+          <td>3 ~ 4</td>
+          <td>对非关键后台同步任务反向压低并发，避免抢占前台页面宝贵的弱网上下行带宽。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 id="sec-2-3-custom">生产实战：核心 API 与图片下载隔离的自定义 <code>Dispatcher</code> 方案</h3>
+  <p>注意一个极易忽略的细节：<code>baseClient.newBuilder()</code> 默认会<strong>共享</strong>父实例的 <code>Dispatcher</code>！如果你希望给 Glide 图片加载或大文件下载<strong>共享底层 <code>RealConnectionPool</code>（复用 TCP/TLS 连接），但拥有独立的 <code>Dispatcher</code> 并发配额</strong>防止互相挤占 <code>maxRequestsPerHost</code>，可以在 <code>newBuilder()</code> 时单独注入新 <code>Dispatcher</code>，并复用同一个有监控能力的 <code>ExecutorService</code>：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 共享连接池 + 独立流控配额（防止图片预加载阻塞核心业务 API）</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">object NetworkDispatchers {
+
+    /** 统一带名称与异常处理的工作线程池（避免重复创建多套孤儿线程池） */
+    private val sharedNetworkExecutor: ExecutorService = ThreadPoolExecutor(
+        0,
+        96, // 生产可控线程硬上限，防止异常突发突破进程线程配额
+        60L, TimeUnit.SECONDS,
+        SynchronousQueue(),
+        ThreadFactory { r -&gt;
+            Thread(r, "OkHttp-Shared-Worker").apply { isDaemon = false }
+        }
+    )
+
+    /** 核心 API 调度器：高单域并发，保障首屏接口秒开 */
+    val apiDispatcher = Dispatcher(sharedNetworkExecutor).apply {
+        maxRequests = 64
+        maxRequestsPerHost = 12
+    }
+
+    /** 图片/预加载专用调度器：限制并发上限，且与 API 队列完全物理隔离 */
+    val mediaDispatcher = Dispatcher(sharedNetworkExecutor).apply {
+        maxRequests = 32
+        maxRequestsPerHost = 8
+    }
+}
+
+// ✅ Glide 专用 OkHttpClient：共享全局 ConnectionPool 与 Dns，但独享 mediaDispatcher 队列！
+val glideOkHttpClient: OkHttpClient = NetworkClient.defaultClient.newBuilder()
+    .dispatcher(NetworkDispatchers.mediaDispatcher)
+    .build()
+
+// ✅ 线上监控：在 EventListener 或定期巡检中观测队列积压，及时发现排队卡顿
+fun logDispatcherHealth(dispatcher: Dispatcher) {
+    val queued = dispatcher.queuedCallsCount()
+    val running = dispatcher.runningCallsCount()
+    if (queued &gt; 10) {
+        // 触发 APM 告警：说明请求已出现明显排队积压，检查是否某慢接口占满单域槽位
+        NetworkApmReporter.warn("DispatcherBacklog", "running=$running, queued=$queued")
+    }
+}</code></pre>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-title">💡 如何按页面 Tag 精准批量取消排队和运行中的请求？</div>
+    <p><code>dispatcher.cancelAll()</code> 会粗暴杀掉全 App 所有请求（包括正在上报的支付回调），生产中极少直接调用。更优雅的做法是在构建 <code>Request</code> 时打上页面标签 <code>.tag(PageTag::class.java, PageTag("FeedFragment#1"))</code>，页面销毁时遍历 <code>dispatcher.queuedCalls() + dispatcher.runningCalls()</code> 按 Tag 精准 <code>call.cancel()</code>（当然若已全量接入 Kotlin 协程 <code>Call.await()</code>，结构化并发会自动完成精准取消）。</p>
+  </div>
+</section>
+
+<div class="callout tip">
+  <div class="callout-title">✅ 本章核心速记 / 实践检查清单</div>
+  <ul>
+    <li><strong>三队列边界</strong>：异步请求经 <code>readyAsyncCalls</code> → <code>runningAsyncCalls</code> 受 64/5 双阈值流控；同步 <code>execute()</code> 仅入 <code>runningSyncCalls</code>，不受双阈值限制。</li>
+    <li><strong>线程池精髓</strong>：<code>core=0, max=MAX_VALUE, 60s, SynchronousQueue</code> 依靠外层 <code>maxRequests</code> 封顶，实现零二次排队 + 后台自动回收线程。</li>
+    <li><strong>无死锁铁律</strong>：<code>promoteAndExecute()</code> 锁内只做状态迁移和收集 <code>executableCalls</code>，真正 <code>executeOn()</code> 派发与 <code>idleCallback</code> 严格在锁外执行。</li>
+    <li><strong>高并发解药</strong>：HTTP/2 主域名将 <code>maxRequestsPerHost</code> 调至 12~16，图片/下载与核心 API 分离域名或隔离 <code>Dispatcher</code>，并监控 <code>queuedCallsCount()</code>。</li>
+  </ul>
+</div>
+
+
+        <nav class="page-pager" aria-label="章节翻页">
+  <a class="pager-card" href="./01-architecture-eventlistener.html"><span class="pager-label">← 上一章</span><span class="pager-title">第 1 章：OkHttp 4.x 核心架构、单例铁律与 EventListener 全链路监控</span></a>
+  <a class="pager-card next" href="./03-interceptor-chain-builtin.html"><span class="pager-label">下一章 →</span><span class="pager-title">第 3 章：RealInterceptorChain 洋葱责任链与五大内置拦截器全景</span></a>
+</nav>
+
+        <footer class="manual-footer">
+          <p><strong>OkHttp 4.x 权威指南：源码架构、协议内核与性能调优</strong> · <a href="../index.html" style="color:var(--accent);text-decoration:none;font-weight:700;">返回电子书封面与总目录</a></p>
+          <p>按 <code>⌘K</code> / <code>Ctrl+K</code> 可跨全书 10 章实时检索源码类名、架构图与踩坑点。</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-label="全书搜索">
+    <div class="search-dialog">
+      <div class="search-input-wrap">
+        <span>🔍</span>
+        <input id="search-input" type="text" data-hint="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." placeholder="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." autocomplete="off" />
+        <button id="search-close" class="icon-btn" type="button" style="height:28px;padding:0 10px;font-size:0.78rem;">ESC</button>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <button id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部">↑</button>
+
+  <script src="../assets/search-index.js"></script>
+  <script src="../assets/app.js"></script>
+  <script src="../assets/extra.js"></script>
+</body>
+</html>

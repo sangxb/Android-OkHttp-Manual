@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-font="md">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="全景剖析七层洋葱责任链的装配顺序与 RealInterceptorChain.proceed() 递归推进机制及 4 道防御性契约校验，彻底厘清应用拦截器 vs 网络拦截器本质差异，总览五大内置拦截器协作关系与自定义拦截器编写铁律。" />
+  <title>第 3 章：RealInterceptorChain 洋葱责任链与五大内置拦截器全景 · OkHttp 4.x 深度指南</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+</head>
+<body data-base=".." data-book-id="android-okhttp-manual" data-chapter-slug="03-interceptor-chain-builtin.html" data-chapter-title="第 3 章：RealInterceptorChain 洋葱责任链与五大内置拦截器全景">
+  <div id="reading-progress" aria-hidden="true"></div>
+
+  <header class="top-header">
+    <div class="header-left">
+      <button id="menu-btn" class="menu-btn" aria-label="打开书目导航">☰</button>
+      <a class="brand" href="../index.html">
+        <span>OkHttp 4.x 深度指南</span>
+        <span class="brand-badge">4.12.x 电子书版</span>
+      </a>
+      <span class="header-chapter-pill">第 03 / 10 章 · 洋葱责任链与拦截器</span>
+    </div>
+    <div class="header-right">
+      <button id="search-trigger" class="search-trigger" type="button" aria-label="全书搜索">
+        <span>🔍 <span class="search-text">全书搜索源码 / 踩坑...</span></span>
+        <span class="search-kbd">⌘K</span>
+      </button>
+      <button id="font-toggle" class="icon-btn" type="button" aria-label="调整字号">字号 A</button>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换主题">🌙 暗黑</button>
+    </div>
+  </header>
+
+  <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+  <div class="layout" id="top">
+    <aside id="sidebar" class="sidebar" aria-label="全书目录与本章大纲">
+      <div class="book-progress-bar">
+        <span>📚 阅读进度</span>
+        <strong id="book-progress-text" data-total="10">已读 0 / 10 章</strong>
+      </div>
+      <ul class="module-nav-list" style="margin-bottom:10px;padding-bottom:8px;"><li><a class="module-nav-link" href="../index.html"><span class="mod-num">📖</span><span>返回电子书封面与总目录</span></a></li></ul>
+      <details class="sidebar-part" open><summary>第一篇：核心架构、调度器与拦截器责任链</summary><ul><li data-track-slug="01-architecture-eventlistener.html"><a class="module-nav-link " href="./01-architecture-eventlistener.html"><span class="mod-num">01</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">架构与 EventListener</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="02-dispatcher-concurrency.html"><a class="module-nav-link " href="./02-dispatcher-concurrency.html"><span class="mod-num">02</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Dispatcher 并发调度</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="03-interceptor-chain-builtin.html"><a class="module-nav-link current" href="./03-interceptor-chain-builtin.html"><span class="mod-num">03</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">洋葱责任链与拦截器</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第二篇：连接池、HTTP/2、缓存与 Okio 零拷贝内核</summary><ul><li data-track-slug="04-retry-bridge-callserver.html"><a class="module-nav-link " href="./04-retry-bridge-callserver.html"><span class="mod-num">04</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">重试、桥接与编解码</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="05-connection-pool-finder.html"><a class="module-nav-link " href="./05-connection-pool-finder.html"><span class="mod-num">05</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">寻址与连接池内核</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="06-http2-multiplexing.html"><a class="module-nav-link " href="./06-http2-multiplexing.html"><span class="mod-num">06</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP/2 多路复用引擎</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="07-http-cache-disklru.html"><a class="module-nav-link " href="./07-http-cache-disklru.html"><span class="mod-num">07</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP 缓存与 DiskLru</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="08-okio-zerocopy-timeout.html"><a class="module-nav-link " href="./08-okio-zerocopy-timeout.html"><span class="mod-num">08</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Okio 零拷贝与看门狗</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第三篇：网络安全、弱网调优与线上排障宝典</summary><ul><li data-track-slug="09-tls-httpdns-auth-progress.html"><a class="module-nav-link " href="./09-tls-httpdns-auth-progress.html"><span class="mod-num">09</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">安全、HttpDNS 与鉴权</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="10-perf-pitfalls-appendix.html"><a class="module-nav-link " href="./10-perf-pitfalls-appendix.html"><span class="mod-num">10</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">排障、Top 18 与源码索引</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <div class="sidebar-section-title" style="margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;">
+        <span>本章大纲</span>
+        <span>约 18 分钟</span>
+      </div>
+      <ul class="toc-list">
+        <li><a class="toc-link level-h2" href="#sec-3-1">3.1 七层洋葱责任链全景与 RealCall 装配顺序</a></li>
+        <li><a class="toc-link level-h2" href="#sec-3-2">3.2 RealInterceptorChain.proceed() 递归引擎与 4 道契约防线</a></li>
+        <li><a class="toc-link level-h3" href="#sec-3-2-dynamic-timeout">高阶技巧：利用 Chain.withReadTimeout() 实现单接口动态超时</a></li>
+        <li><a class="toc-link level-h2" href="#sec-3-3">3.3 应用拦截器 vs 网络拦截器本质差异与选型铁律</a></li>
+        <li><a class="toc-link level-h2" href="#sec-3-4">3.4 五大内置拦截器协作总览与自定义拦截器红线</a></li>
+      </ul>
+    </aside>
+
+    <main class="main-content">
+      <div class="content-container">
+        <div class="breadcrumb">
+          <a href="../index.html">📖 全书封面</a>
+          <span>/</span>
+          <span>第 03 章 · 洋葱责任链与拦截器</span>
+          <span>·</span>
+          <span class="read-time-pill">预计阅读 18 分钟</span>
+        </div>
+
+        <section class="hero module-hero">
+          <div class="hero-tags">
+            <span class="hero-tag">第一篇 · 第 3 章</span>
+            <span class="hero-tag">OkHttp 4.12.x 源码基准</span><span class="hero-tag">Kotlin 工程实战</span>
+          </div>
+          <h1>第 3 章：RealInterceptorChain 洋葱责任链与五大内置拦截器全景</h1>
+          <p class="hero-desc">全景剖析七层洋葱责任链的装配顺序与 RealInterceptorChain.proceed() 递归推进机制及 4 道防御性契约校验，彻底厘清应用拦截器 vs 网络拦截器本质差异，总览五大内置拦截器协作关系与自定义拦截器编写铁律。</p>
+        </section>
+
+<div class="callout note">
+  <div class="callout-title">🎯 本章核心问题（带着问题读源码）</div>
+  <ol>
+    <li><code>RealCall.getResponseWithInterceptorChain()</code> 装配的 7 层拦截器顺序为什么严禁颠倒？如果把 <code>CacheInterceptor</code> 挪到 <code>BridgeInterceptor</code> 前面会发生什么？</li>
+    <li><code>RealInterceptorChain.proceed()</code> 递归推进时埋了哪 4 道防御性契约校验？为什么在网络拦截器里改 Host 或写重试循环会立刻崩溃？</li>
+    <li>应用拦截器（Application）与网络拦截器（Network）在 302 重定向、强缓存命中、Gzip 解压、获取服务器 IP 这 4 个场景下究竟有何本质区别？</li>
+    <li>如何在不创建新 <code>OkHttpClient</code> 的前提下，通过拦截器动态给某一个特定接口单独修改读写超时（<code>withReadTimeout</code>）？自定义拦截器有哪些必避的崩溃红线？</li>
+  </ol>
+</div>
+
+<section class="doc-section" id="sec-3-1">
+  <h2>3.1 七层洋葱责任链全景与 <code>RealCall</code> 装配顺序</h2>
+  <p>责任链模式（Chain of Responsibility）是 OkHttp 整个架构最优雅、最富扩展性的脊梁。无论是同步 <code>execute()</code> 还是异步 <code>enqueue()</code>，最终都会汇聚到 <code>RealCall.getResponseWithInterceptorChain()</code>，按<strong>不可逆的严格顺序</strong>装配全部拦截器，再像剥洋葱一样：<strong>Request 从外向内逐层增强，到达底层 Socket 拿到响应后，Response 再从内向外逐层回溯加工</strong>。</p>
+
+  <div class="diagram-card">
+    <svg viewBox="0 0 920 435" width="920" height="435" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OkHttp RealInterceptorChain 七层洋葱责任链请求与响应流向图">
+      <defs>
+        <marker id="c-sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+        </marker>
+        <marker id="c-em" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+        </marker>
+        <marker id="c-amb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+        </marker>
+        <marker id="c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="920" height="435" rx="14" fill="#0f172a"/>
+      <text x="460" y="28" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700" font-family="system-ui, sans-serif">RealInterceptorChain.proceed() 七层洋葱责任链全景（下行 Request / 上行 Response）</text>
+
+      <text x="108" y="54" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="700">⬇ Request 逐层增强</text>
+      <text x="812" y="54" text-anchor="middle" fill="#34d399" font-size="11.5" font-weight="700">⬆ Response 逐层回溯</text>
+
+      <!-- 0. App Interceptors -->
+      <rect x="170" y="64" width="580" height="40" rx="7" fill="#1e3a5f" stroke="#38bdf8" stroke-width="1.3"/>
+      <text x="190" y="88" fill="#e0f2fe" font-size="12" font-weight="700">0. Application Interceptors</text>
+      <text x="415" y="88" fill="#93c5fd" font-size="10.5">只执行 1 次｜注入公共头/加签/业务日志｜不感知重试与 302</text>
+
+      <!-- 1. RetryAndFollowUp -->
+      <rect x="170" y="114" width="580" height="40" rx="7" fill="#312e81" stroke="#8b5cf6" stroke-width="1.3"/>
+      <text x="190" y="138" fill="#e0e7ff" font-size="12" font-weight="700">1. RetryAndFollowUpInterceptor</text>
+      <text x="435" y="138" fill="#c4b5fd" font-size="10.5">while(true) 循环｜路由失败恢复｜301/302 重定向｜401 Authenticator</text>
+
+      <!-- 2. Bridge -->
+      <rect x="170" y="164" width="580" height="40" rx="7" fill="#1e293b" stroke="#64748b" stroke-width="1.3"/>
+      <text x="190" y="188" fill="#f1f5f9" font-size="12" font-weight="700">2. BridgeInterceptor</text>
+      <text x="375" y="188" fill="#cbd5e1" font-size="10.5">补全 Host/Connection/UA/Accept-Encoding:gzip｜读写 CookieJar｜透明解压 Gzip</text>
+
+      <!-- 3. Cache -->
+      <rect x="170" y="214" width="580" height="40" rx="7" fill="#422006" stroke="#f59e0b" stroke-width="1.4"/>
+      <text x="190" y="238" fill="#fef3c7" font-size="12" font-weight="700">3. CacheInterceptor</text>
+      <text x="365" y="238" fill="#fde68a" font-size="10.5">RFC 7234 决策｜强缓存命中直接短路返回！｜304 合并缓存头｜写 DiskLruCache</text>
+
+      <!-- 4. Connect -->
+      <rect x="170" y="264" width="580" height="40" rx="7" fill="#172554" stroke="#60a5fa" stroke-width="1.3"/>
+      <text x="190" y="288" fill="#dbeafe" font-size="12" font-weight="700">4. ConnectInterceptor</text>
+      <text x="365" y="288" fill="#93c5fd" font-size="10.5">call.initExchange() → ExchangeFinder 拿复用连接或建 TCP/TLS → 创建 Exchange</text>
+
+      <!-- 5. Network Interceptors -->
+      <rect x="170" y="314" width="580" height="40" rx="7" fill="#064e3b" stroke="#10b981" stroke-width="1.3"/>
+      <text x="190" y="338" fill="#d1fae5" font-size="12" font-weight="700">5. Network Interceptors</text>
+      <text x="385" y="338" fill="#6ee7b7" font-size="10.5">可见真实线上报文/Connection/304/302｜强缓存命中时不会执行｜适合进度监听</text>
+
+      <!-- 6. CallServer -->
+      <rect x="170" y="364" width="580" height="44" rx="7" fill="#4c0519" stroke="#f43f5e" stroke-width="1.5"/>
+      <text x="190" y="388" fill="#ffe4e6" font-size="12" font-weight="700">6. CallServerInterceptor</text>
+      <text x="375" y="388" fill="#fda4af" font-size="10.5">责任链终点｜经 ExchangeCodec 写请求头/体到 Socket｜处理 100-continue｜读响应</text>
+
+      <!-- Downward arrows on left -->
+      <line x1="108" y1="68" x2="108" y2="386" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#c-sky)"/>
+      <line x1="108" y1="84" x2="168" y2="84" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#c-sky)"/>
+      <line x1="108" y1="134" x2="168" y2="134" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#c-sky)"/>
+      <line x1="108" y1="184" x2="168" y2="184" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#c-sky)"/>
+      <line x1="108" y1="234" x2="168" y2="234" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#c-sky)"/>
+      <line x1="108" y1="284" x2="168" y2="284" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#c-sky)"/>
+      <line x1="108" y1="334" x2="168" y2="334" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#c-sky)"/>
+      <line x1="108" y1="386" x2="168" y2="386" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#c-sky)"/>
+
+      <!-- Upward arrows on right -->
+      <line x1="812" y1="386" x2="812" y2="68" stroke="#34d399" stroke-width="2.2" marker-end="url(#c-em)"/>
+      <line x1="750" y1="386" x2="810" y2="386" stroke="#34d399" stroke-width="1.4"/>
+      <line x1="750" y1="334" x2="810" y2="334" stroke="#34d399" stroke-width="1.4"/>
+      <line x1="750" y1="284" x2="810" y2="284" stroke="#34d399" stroke-width="1.4"/>
+      <line x1="750" y1="234" x2="810" y2="234" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="4 2"/>
+      <line x1="750" y1="184" x2="810" y2="184" stroke="#34d399" stroke-width="1.4"/>
+      <line x1="750" y1="134" x2="810" y2="134" stroke="#34d399" stroke-width="1.4"/>
+      <line x1="750" y1="84" x2="810" y2="84" stroke="#34d399" stroke-width="1.4"/>
+
+      <!-- Short-circuit & Retry callout labels -->
+      <path d="M 168 144 C 138 144 138 228 168 228" fill="none" stroke="#f87171" stroke-width="1.6" stroke-dasharray="3 2" marker-start="url(#c-red)"/>
+      <text x="58" y="190" text-anchor="middle" fill="#fca5a5" font-size="9.5" font-weight="700">重试/302</text>
+      <text x="58" y="203" text-anchor="middle" fill="#fca5a5" font-size="9.5">再次下钻</text>
+
+      <text x="866" y="232" text-anchor="middle" fill="#fde68a" font-size="9.5" font-weight="700">强缓存短路</text>
+      <text x="866" y="245" text-anchor="middle" fill="#fde68a" font-size="9.5">不建连接!</text>
+    </svg>
+    <div class="diagram-caption">图 3-1：RealInterceptorChain 七层洋葱责任链、强缓存短路返回与 Retry 循环下钻全景图</div>
+  </div>
+
+  <div class="callout source">
+    <div class="callout-title">🔍 为什么这 5 个内置拦截器的顺序是“数学级不可逆”的？</div>
+    <ul>
+      <li><strong>为什么 <code>RetryAndFollowUp</code> 在最外层？</strong>因为无论下游是建连失败、302 重定向到新域名，还是 401 刷新了新 Token，都需要重新走一遍 <code>Bridge</code>（重新算新域名的 Host 与 Cookie）与 <code>Cache</code>（检查重定向目标 URL 是否有缓存）。</li>
+      <li><strong>为什么 <code>Bridge</code> 必须在 <code>Cache</code> 之前？</strong>因为磁盘缓存里存的是<strong>经过 Gzip 压缩的原始字节流</strong>，且命中缓存需要比对 <code>Vary: Accept-Encoding</code> 头！只有先由 <code>Bridge</code> 注入 <code>Accept-Encoding: gzip</code>，并在回溯时统一对“网络返回或缓存返回”的压缩流做透明 <code>GzipSource</code> 解压，缓存才能既省磁盘空间又对业务层完全透明！</li>
+      <li><strong>为什么 <code>Cache</code> 必须在 <code>Connect</code> 之前？</strong>强缓存命中时直接短路返回，连 DNS 解析与连接池查询都彻底省掉，实现 0 RTT 毫秒级响应。</li>
+    </ul>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-3-2">
+  <h2>3.2 <code>RealInterceptorChain.proceed()</code> 递归引擎与 4 道契约防线</h2>
+  <p><code>RealInterceptorChain.proceed()</code> 绝不是简单的 <code>interceptors[index].intercept(next)</code>。每推进一层，它都会通过 <code>copy(index = index + 1)</code> 生成一个新的不可变 <code>Chain</code> 实例，并嵌入 <strong>4 道极其严密的防御性契约校验</strong>，确保任何自定义拦截器越权破坏网络流都会第一时间暴露崩溃：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> okhttp3/internal/connection/RealCall.kt &amp; RealInterceptorChain.kt (4.12.x 源码)</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">// RealCall.kt — 装配 7 层责任链（顺序严禁颠倒）
+internal fun getResponseWithInterceptorChain(): Response {
+  val interceptors = mutableListOf&lt;Interceptor&gt;()
+  interceptors += client.interceptors                 // 0. 用户自定义应用拦截器
+  interceptors += RetryAndFollowUpInterceptor(client) // 1. 重试与重定向循环
+  interceptors += BridgeInterceptor(client.cookieJar) // 2. 协议头补全、Cookie 与透明 Gzip
+  interceptors += CacheInterceptor(client.cache)      // 3. RFC 7234 磁盘缓存与短路阀
+  interceptors += ConnectInterceptor                  // 4. 获取复用连接或建 TCP/TLS
+  if (!forWebSocket) {
+    interceptors += client.networkInterceptors        // 5. 用户自定义网络拦截器（WebSocket 跳过）
+  }
+  interceptors += CallServerInterceptor(forWebSocket) // 6. 责任链终点：真正读写 Socket I/O
+
+  val chain = RealInterceptorChain(
+    call = this, interceptors = interceptors, index = 0,
+    exchange = null, request = originalRequest,
+    connectTimeoutMillis = client.connectTimeoutMillis,
+    readTimeoutMillis = client.readTimeoutMillis,
+    writeTimeoutMillis = client.writeTimeoutMillis
+  )
+  return chain.proceed(originalRequest)
+}
+
+// RealInterceptorChain.kt — 递归推进 + 4 道防御性契约检查
+@Throws(IOException::class)
+override fun proceed(request: Request): Response {
+  check(index &lt; interceptors.size)
+  calls++
+
+  // 防线 ①：已进入网络层（exchange != null），禁止网络拦截器篡改目标 Host 或 Port！
+  //        因为底层 Socket 早已按原 Host/Port 建连完毕，改 URL 会导致报文发往错误服务器！
+  if (exchange != null) {
+    check(exchange.finder.sameHostAndPort(request.url)) {
+      "network interceptor ${interceptors[index - 1]} must retain the same host and port"
+    }
+    // 防线 ②：网络拦截器只能调用 chain.proceed() 恰好 1 次（严禁在网络拦截器内写重试循环）
+    check(calls == 1) {
+      "network interceptor ${interceptors[index - 1]} must call proceed() exactly once"
+    }
+  }
+
+  // 生成 index + 1 的下一级 Chain（支持前驱拦截器通过 withReadTimeout 动态改写本次超时）
+  val next = copy(index = index + 1, request = request)
+  val interceptor = interceptors[index]
+
+  @Suppress("USELESS_ELVIS")
+  val response = interceptor.intercept(next) ?: throw NullPointerException(
+    "interceptor $interceptor returned null"
+  )
+
+  // 防线 ③：网络拦截器绝不允许跳过后续链短路返回，必须调满下游 proceed() 恰好 1 次
+  if (exchange != null) {
+    check(index + 1 &gt;= interceptors.size || next.calls == 1) {
+      "network interceptor $interceptor must call proceed() exactly once"
+    }
+  }
+
+  // 防线 ④：所有拦截器返回的 Response 必须携带非空 body（即便内容为空字节流 ""）
+  check(response.body != null) { "interceptor $interceptor returned a response with no body" }
+  return response
+}</code></pre>
+  </div>
+
+  <h3 id="sec-3-2-dynamic-timeout">高阶技巧：利用 <code>Chain.withReadTimeout()</code> 实现单接口动态超时</h3>
+  <p>仔细看上面 <code>RealInterceptorChain</code> 的字段：<code>connectTimeoutMillis</code>、<code>readTimeoutMillis</code>、<code>writeTimeoutMillis</code> 都是挂在 <strong><code>Chain</code></strong> 上的！这意味着你不需要为了某 1 个慢导出接口去额外派生一个 <code>OkHttpClient</code>，只需在应用拦截器中读取自定义注解或 Header，通过 <code>chain.withReadTimeout(...)</code> 即可对单次请求精准生效：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 基于 Retrofit @Headers 或 Request.tag 的单接口动态超时拦截器</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">// 在 Retrofit 接口上按需声明：@Headers("X-Read-Timeout-Sec: 45")
+class DynamicTimeoutInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val original = chain.request()
+        val readSec = original.header("X-Read-Timeout-Sec")?.toIntOrNull()
+        val writeSec = original.header("X-Write-Timeout-Sec")?.toIntOrNull()
+
+        var nextChain = chain
+        if (readSec != null) nextChain = nextChain.withReadTimeout(readSec, TimeUnit.SECONDS)
+        if (writeSec != null) nextChain = nextChain.withWriteTimeout(writeSec, TimeUnit.SECONDS)
+
+        // 剥离内部控制头，避免泄漏到真实外网报文
+        val cleanRequest = original.newBuilder()
+            .removeHeader("X-Read-Timeout-Sec")
+            .removeHeader("X-Write-Timeout-Sec")
+            .build()
+        return nextChain.proceed(cleanRequest)
+    }
+}</code></pre>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-3-3">
+  <h2>3.3 应用拦截器 vs 网络拦截器本质差异与选型铁律</h2>
+  <p>面试与线上代码评审中，分不清 <code>addInterceptor()</code>（应用拦截器）与 <code>addNetworkInterceptor()</code>（网络拦截器）是最高频的架构失误。掌握下面 6 维对照表，选型永不踩坑：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>对比维度</th>
+          <th>应用拦截器 <code>addInterceptor()</code></th>
+          <th>网络拦截器 <code>addNetworkInterceptor()</code></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>在责任链中的位置</strong></td>
+          <td>最外层（<code>RetryAndFollowUpInterceptor</code> 之前）</td>
+          <td>紧贴 <code>CallServerInterceptor</code>（<code>ConnectInterceptor</code> 之后）</td>
+        </tr>
+        <tr>
+          <td><strong>单次 Call 执行次数</strong></td>
+          <td>严格执行 <strong>1 次</strong>（哪怕中途发生 3 次 302 重定向或路由失败重试）</td>
+          <td>每次真正发往网络都执行 1 次（重定向/重试执行 <strong>多次</strong>；命中强缓存执行 <strong>0 次</strong>）</td>
+        </tr>
+        <tr>
+          <td><strong>是否允许短路或自重试</strong></td>
+          <td>✅ 允许（Mock 数据、本地离线降级、按业务码重试均可直接操作）</td>
+          <td>❌ 严禁短路、严禁循环重试（<code>check(calls == 1)</code> 直接抛 <code>IllegalStateException</code>）</td>
+        </tr>
+        <tr>
+          <td><strong>能否改写 Host / Port</strong></td>
+          <td>✅ 允许（动态环境切服、主备域名容灾切换）</td>
+          <td>❌ 严禁修改（<code>sameHostAndPort()</code> 校验失败直接崩溃）</td>
+        </tr>
+        <tr>
+          <td><strong>能否获取 <code>chain.connection()</code></strong></td>
+          <td><code>null</code>（尚未进入连接层）</td>
+          <td>✅ 非空，可拿到远端服务器真实 IP、TLS 握手版本、协商协议（<code>h2</code> / <code>http/1.1</code>）</td>
+        </tr>
+        <tr>
+          <td><strong>看到的 Header 与 Body</strong></td>
+          <td>应用原始报文；回溯时的 Body 已被 <code>BridgeInterceptor</code> <strong>透明 Gzip 解压</strong>（<code>contentLength</code> 变为 -1）</td>
+          <td>线上真实传输字节流（可见 <code>Accept-Encoding: gzip</code>、Cookie、<code>If-None-Match</code>、<code>304</code> 原始头与压缩前真实长度）</td>
+        </tr>
+        <tr>
+          <td><strong>最佳生产场景</strong></td>
+          <td>公共 Header（Token/AppVersion）、接口加签验签、业务日志、Mock、动态切 Host、动态改超时</td>
+          <td>真实下载进度条（拿压缩前 <code>Content-Length</code>）、改写服务端 <code>Cache-Control</code> 头、真实线上包抓包审计</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-3-4">
+  <h2>3.4 五大内置拦截器协作总览与自定义拦截器红线</h2>
+  <p>五大内置拦截器构成了本书第二篇的核心内容，下表给出它们的全局协作地图与对应精读章节导航：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>序号</th>
+          <th>内置拦截器</th>
+          <th>下行（Request 阶段）职责</th>
+          <th>上行（Response 阶段）职责</th>
+          <th>精读章节</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>①</strong></td>
+          <td><code>RetryAndFollowUpInterceptor</code></td>
+          <td>开启 <code>while(true)</code> 循环，建立 <code>ExchangeFinder</code> 上下文。</td>
+          <td>捕获可恢复路由/IO 异常自动切 IP 重试；处理 301/302/307/308/401/407/408/503，上限 20 次。</td>
+          <td><a href="./04-retry-bridge-callserver.html" style="color:var(--accent);font-weight:600;">第 4 章</a></td>
+        </tr>
+        <tr>
+          <td><strong>②</strong></td>
+          <td><code>BridgeInterceptor</code></td>
+          <td>补全 <code>Host</code>、<code>Connection</code>、<code>UA</code>、<code>Content-Length/chunked</code>、<code>CookieJar</code> 与 <code>Accept-Encoding: gzip</code>。</td>
+          <td>持久化 <code>Set-Cookie</code>；若开启透明 Gzip，用 <code>GzipSource</code> 解压并移除 <code>Content-Encoding/Length</code>。</td>
+          <td><a href="./04-retry-bridge-callserver.html" style="color:var(--accent);font-weight:600;">第 4 章</a></td>
+        </tr>
+        <tr>
+          <td><strong>③</strong></td>
+          <td><code>CacheInterceptor</code></td>
+          <td>查 <code>DiskLruCache</code>，经 <code>CacheStrategy</code> 决策：命中强缓存直接短路，过期则注入 <code>If-None-Match</code>。</td>
+          <td>处理 304 合并新头与本地 Body；200 可缓存响应通过 Tee 流边读边落盘。</td>
+          <td><a href="./07-http-cache-disklru.html" style="color:var(--accent);font-weight:600;">第 7 章</a></td>
+        </tr>
+        <tr>
+          <td><strong>④</strong></td>
+          <td><code>ConnectInterceptor</code></td>
+          <td>仅 20 行极简外壳，触发 <code>call.initExchange()</code> → <code>ExchangeFinder</code> 复用或新建 TCP/TLS 连接。</td>
+          <td>透传响应，底层由 <code>Exchange</code> 托管连接释放与归还。</td>
+          <td><a href="./05-connection-pool-finder.html" style="color:var(--accent);font-weight:600;">第 5~6 章</a></td>
+        </tr>
+        <tr>
+          <td><strong>⑤</strong></td>
+          <td><code>CallServerInterceptor</code></td>
+          <td>经 <code>ExchangeCodec</code> 写请求头/体至 Socket，处理 <code>Expect: 100-continue</code> 与双工流。</td>
+          <td>解析响应状态行与头、校验 204/205、包装流式 <code>ResponseBody</code> 返回。</td>
+          <td><a href="./04-retry-bridge-callserver.html" style="color:var(--accent);font-weight:600;">第 4 章</a></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout danger">
+    <div class="callout-title">🚨 编写自定义拦截器的 3 条生产崩溃红线</div>
+    <ol>
+      <li><strong>严禁向链外抛出未捕获的 <code>RuntimeException</code> / <code>Error</code></strong>：<code>AsyncCall.run()</code> 只捕获 <code>IOException</code> 并转发给 <code>Callback.onFailure()</code>！如果你的拦截器（如加签、加密、JSON 解析）抛出 <code>NullPointerException</code> 或 <code>SecurityException</code>，它会直接击穿工作线程导致整个 App 闪退！自定义拦截器内发生非预期异常，应合理降级或包装为 <code>IOException</code> 抛出。</li>
+      <li><strong>严禁返回 <code>body == null</code> 的合成响应</strong>：拦截器中做 Mock 或熔断降级构造 <code>Response.Builder()</code> 时，必须附带 <code>.body("".toResponseBody(null))</code>，否则立刻触发防线 ④ <code>IllegalStateException</code>。</li>
+      <li><strong>严禁在应用拦截器中直接修改并返回同一个 <code>RequestBody</code> 后又在外面消费它</strong>，或调用 <code>response.body?.string()</code> 而不重建 Body。</li>
+    </ol>
+  </div>
+</section>
+
+<div class="callout tip">
+  <div class="callout-title">✅ 本章核心速记 / 实践检查清单</div>
+  <ul>
+    <li><strong>洋葱顺序</strong>：App → Retry → Bridge → Cache → Connect → Network → CallServer，顺序由依赖关系严格锁定。</li>
+    <li><strong>4 道防线</strong>：网络拦截器严禁改 Host/Port、严禁短路、严禁重试（必须调用 <code>proceed()</code> 恰好 1 次）；任何拦截器返回的 <code>Response</code> 必须带非空 <code>body</code>。</li>
+    <li><strong>职责分家</strong>：加签/公共头/动态切域/动态超时放应用拦截器；下载真实进度/改写服务端缓存头放网络拦截器。</li>
+    <li><strong>异常安全</strong>：拦截器内业务异常若需走 <code>onFailure</code> 回调，必须转为 <code>IOException</code>，防止击穿后台线程引发 App 崩溃。</li>
+  </ul>
+</div>
+
+
+        <nav class="page-pager" aria-label="章节翻页">
+  <a class="pager-card" href="./02-dispatcher-concurrency.html"><span class="pager-label">← 上一章</span><span class="pager-title">第 2 章：Dispatcher 并发调度引擎与双阈值流控源码深潜</span></a>
+  <a class="pager-card next" href="./04-retry-bridge-callserver.html"><span class="pager-label">下一章 →</span><span class="pager-title">第 4 章：RetryAndFollowUp 容灾重试、Bridge 协议补全与 CallServer 编解码</span></a>
+</nav>
+
+        <footer class="manual-footer">
+          <p><strong>OkHttp 4.x 权威指南：源码架构、协议内核与性能调优</strong> · <a href="../index.html" style="color:var(--accent);text-decoration:none;font-weight:700;">返回电子书封面与总目录</a></p>
+          <p>按 <code>⌘K</code> / <code>Ctrl+K</code> 可跨全书 10 章实时检索源码类名、架构图与踩坑点。</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-label="全书搜索">
+    <div class="search-dialog">
+      <div class="search-input-wrap">
+        <span>🔍</span>
+        <input id="search-input" type="text" data-hint="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." placeholder="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." autocomplete="off" />
+        <button id="search-close" class="icon-btn" type="button" style="height:28px;padding:0 10px;font-size:0.78rem;">ESC</button>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <button id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部">↑</button>
+
+  <script src="../assets/search-index.js"></script>
+  <script src="../assets/app.js"></script>
+  <script src="../assets/extra.js"></script>
+</body>
+</html>

@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-font="md">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="逐级剖析 ExchangeFinder 五级连接复用漏斗、HTTP/2 连接合并与并发建连去重，拆解 RouteSelector 多 IP/IPv6 容灾、isHealthy() 1ms 探活、RealConnectionPool TaskRunner 清理引擎与 CallReference 弱引用泄漏自检，附交互式连接池与并发调度模拟器。" />
+  <title>第 5 章：ExchangeFinder 五级寻址与 RealConnectionPool 泄漏检测内核 · OkHttp 4.x 深度指南</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+</head>
+<body data-base=".." data-book-id="android-okhttp-manual" data-chapter-slug="05-connection-pool-finder.html" data-chapter-title="第 5 章：ExchangeFinder 五级寻址与 RealConnectionPool 泄漏检测内核">
+  <div id="reading-progress" aria-hidden="true"></div>
+
+  <header class="top-header">
+    <div class="header-left">
+      <button id="menu-btn" class="menu-btn" aria-label="打开书目导航">☰</button>
+      <a class="brand" href="../index.html">
+        <span>OkHttp 4.x 深度指南</span>
+        <span class="brand-badge">4.12.x 电子书版</span>
+      </a>
+      <span class="header-chapter-pill">第 05 / 10 章 · 寻址与连接池内核</span>
+    </div>
+    <div class="header-right">
+      <button id="search-trigger" class="search-trigger" type="button" aria-label="全书搜索">
+        <span>🔍 <span class="search-text">全书搜索源码 / 踩坑...</span></span>
+        <span class="search-kbd">⌘K</span>
+      </button>
+      <button id="font-toggle" class="icon-btn" type="button" aria-label="调整字号">字号 A</button>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换主题">🌙 暗黑</button>
+    </div>
+  </header>
+
+  <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+  <div class="layout" id="top">
+    <aside id="sidebar" class="sidebar" aria-label="全书目录与本章大纲">
+      <div class="book-progress-bar">
+        <span>📚 阅读进度</span>
+        <strong id="book-progress-text" data-total="10">已读 0 / 10 章</strong>
+      </div>
+      <ul class="module-nav-list" style="margin-bottom:10px;padding-bottom:8px;"><li><a class="module-nav-link" href="../index.html"><span class="mod-num">📖</span><span>返回电子书封面与总目录</span></a></li></ul>
+      <details class="sidebar-part" open><summary>第一篇：核心架构、调度器与拦截器责任链</summary><ul><li data-track-slug="01-architecture-eventlistener.html"><a class="module-nav-link " href="./01-architecture-eventlistener.html"><span class="mod-num">01</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">架构与 EventListener</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="02-dispatcher-concurrency.html"><a class="module-nav-link " href="./02-dispatcher-concurrency.html"><span class="mod-num">02</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Dispatcher 并发调度</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="03-interceptor-chain-builtin.html"><a class="module-nav-link " href="./03-interceptor-chain-builtin.html"><span class="mod-num">03</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">洋葱责任链与拦截器</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第二篇：连接池、HTTP/2、缓存与 Okio 零拷贝内核</summary><ul><li data-track-slug="04-retry-bridge-callserver.html"><a class="module-nav-link " href="./04-retry-bridge-callserver.html"><span class="mod-num">04</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">重试、桥接与编解码</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="05-connection-pool-finder.html"><a class="module-nav-link current" href="./05-connection-pool-finder.html"><span class="mod-num">05</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">寻址与连接池内核</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="06-http2-multiplexing.html"><a class="module-nav-link " href="./06-http2-multiplexing.html"><span class="mod-num">06</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP/2 多路复用引擎</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="07-http-cache-disklru.html"><a class="module-nav-link " href="./07-http-cache-disklru.html"><span class="mod-num">07</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP 缓存与 DiskLru</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="08-okio-zerocopy-timeout.html"><a class="module-nav-link " href="./08-okio-zerocopy-timeout.html"><span class="mod-num">08</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Okio 零拷贝与看门狗</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第三篇：网络安全、弱网调优与线上排障宝典</summary><ul><li data-track-slug="09-tls-httpdns-auth-progress.html"><a class="module-nav-link " href="./09-tls-httpdns-auth-progress.html"><span class="mod-num">09</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">安全、HttpDNS 与鉴权</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="10-perf-pitfalls-appendix.html"><a class="module-nav-link " href="./10-perf-pitfalls-appendix.html"><span class="mod-num">10</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">排障、Top 18 与源码索引</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <div class="sidebar-section-title" style="margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;">
+        <span>本章大纲</span>
+        <span>约 16 分钟</span>
+      </div>
+      <ul class="toc-list">
+        <li><a class="toc-link level-h2" href="#sec-5-1">5.1 ConnectInterceptor 与 ExchangeFinder 五级寻址漏斗</a></li>
+        <li><a class="toc-link level-h3" href="#sec-5-1-routeselector">RouteSelector 多 IP 容灾与 isHealthy() 1ms 探活源码</a></li>
+        <li><a class="toc-link level-h2" href="#sec-5-2">5.2 RealConnectionPool 清理引擎与弱引用泄漏自检内核</a></li>
+        <li><a class="toc-link level-h3" href="#sec-5-2-cleanup">后台单任务 TaskRunner 清理源码深潜</a></li>
+        <li><a class="toc-link level-h3" href="#sec-5-2-leak">惊艳源码：CallReference 弱引用如何精准定位未关闭 ResponseBody？</a></li>
+        <li><a class="toc-link level-h2" href="#sec-5-3">5.3 交互式实验室：连接池与 Dispatcher 并发调度模拟器</a></li>
+      </ul>
+    </aside>
+
+    <main class="main-content">
+      <div class="content-container">
+        <div class="breadcrumb">
+          <a href="../index.html">📖 全书封面</a>
+          <span>/</span>
+          <span>第 05 章 · 寻址与连接池内核</span>
+          <span>·</span>
+          <span class="read-time-pill">预计阅读 16 分钟</span>
+        </div>
+
+        <section class="hero module-hero">
+          <div class="hero-tags">
+            <span class="hero-tag">第二篇 · 第 5 章</span>
+            <span class="hero-tag">OkHttp 4.12.x 源码基准</span><span class="hero-tag">Kotlin 工程实战</span>
+          </div>
+          <h1>第 5 章：ExchangeFinder 五级寻址与 RealConnectionPool 泄漏检测内核</h1>
+          <p class="hero-desc">逐级剖析 ExchangeFinder 五级连接复用漏斗、HTTP/2 连接合并与并发建连去重，拆解 RouteSelector 多 IP/IPv6 容灾、isHealthy() 1ms 探活、RealConnectionPool TaskRunner 清理引擎与 CallReference 弱引用泄漏自检，附交互式连接池与并发调度模拟器。</p>
+        </section>
+
+<div class="callout note">
+  <div class="callout-title">🎯 本章核心问题（带着问题读源码）</div>
+  <ol>
+    <li>为什么说 <code>ConnectInterceptor</code> 是“不到 20 行的极简外壳，却驱动了 OkHttp 最复杂的传输引擎”？<code>ExchangeFinder</code> 究竟按哪 5 个层级寻找可用连接？</li>
+    <li>多线程冷启动同时请求同一个 HTTP/2 域名时，如何避免建出 5 条多余的 TCP 连接？两个不同域名（如 <code>api.example.com</code> 与 <code>img.example.com</code>）什么条件下能神奇地合并复用同一条 HTTP/2 连接？</li>
+    <li>从连接池捞出的空闲 TCP 连接如果早已被网关静默断开，<code>isHealthy()</code> 是如何用“1ms 超时读”无损探测它是否存活的？</li>
+    <li>不依赖已废弃的 <code>finalize()</code>，<code>RealConnectionPool</code> 是如何靠 <code>CallReference</code> 弱引用精准揪出业务代码忘关 <code>ResponseBody</code> 并打印出当时发起请求的精确堆栈的？</li>
+  </ol>
+</div>
+
+<section class="doc-section" id="sec-5-1">
+  <h2>5.1 <code>ConnectInterceptor</code> 与 <code>ExchangeFinder</code> 五级寻址漏斗</h2>
+  <p><code>ConnectInterceptor</code> 源码本身只有不到 20 行，却直接触发了 OkHttp 复用率高达 90% 的心脏引擎：<code>RealCall.initExchange(chain)</code> → <code>ExchangeFinder.find()</code>。</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> okhttp3/internal/connection/ConnectInterceptor.kt (完整核心源码)</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">object ConnectInterceptor : Interceptor {
+  @Throws(IOException::class)
+  override fun intercept(chain: Interceptor.Chain): Response {
+    val realChain = chain as RealInterceptorChain
+    // 委托 RealCall.initExchange() → ExchangeFinder 获取/创建 RealConnection 与 ExchangeCodec
+    val exchange = realChain.call.initExchange(chain)
+    // 将已绑定的 exchange 注入下一级 Chain（此后网络拦截器即可通过 chain.connection() 拿到真实连接）
+    val connectedChain = realChain.copy(exchange = exchange)
+    return connectedChain.proceed(realChain.request)
+  }
+}</code></pre>
+  </div>
+
+  <div class="diagram-card">
+    <svg viewBox="0 0 920 440" width="920" height="440" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ExchangeFinder 五级连接查找漏斗与 RealConnectionPool 弱引用自检架构图">
+      <defs>
+        <marker id="ef-sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+        </marker>
+        <marker id="ef-em" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+        </marker>
+        <marker id="ef-amb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="920" height="440" rx="14" fill="#0f172a"/>
+      <text x="460" y="28" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700" font-family="system-ui, sans-serif">ExchangeFinder 五级连接复用漏斗 + RealConnectionPool 清理与泄漏自检</text>
+
+      <!-- Left: 5-Tier Funnel -->
+      <rect x="24" y="46" width="530" height="372" rx="10" fill="#172033" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="42" y="69" fill="#7dd3fc" font-size="12.5" font-weight="700">ExchangeFinder.findConnection() 五级优先获取漏斗（成本从低到高）</text>
+
+      <!-- Tier 1 -->
+      <rect x="42" y="82" width="494" height="50" rx="7" fill="#064e3b" stroke="#10b981" stroke-width="1.3"/>
+      <text x="56" y="102" fill="#a7f3d0" font-size="11.5" font-weight="700">Tier 1 · 复用当前 RealCall 已绑定的连接（如 302 同域重定向）</text>
+      <text x="56" y="121" fill="#6ee7b7" font-size="10">0 DNS · 0 锁竞争 · 校验 !noNewExchanges &amp;&amp; sameHostAndPort()</text>
+
+      <!-- Tier 2 -->
+      <rect x="42" y="144" width="494" height="50" rx="7" fill="#1e3a5f" stroke="#38bdf8" stroke-width="1.3"/>
+      <text x="56" y="164" fill="#e0f2fe" font-size="11.5" font-weight="700">Tier 2 · 首次扫池（routes = null 精确匹配 Address）</text>
+      <text x="56" y="183" fill="#93c5fd" font-size="10">0 DNS · 0 握手 · 校验 isEligible() 与 calls.size &lt; allocationLimit</text>
+
+      <!-- Tier 3 -->
+      <rect x="42" y="206" width="494" height="54" rx="7" fill="#312e81" stroke="#8b5cf6" stroke-width="1.3"/>
+      <text x="56" y="226" fill="#e0e7ff" font-size="11.5" font-weight="700">Tier 3 · DNS 解析后带 routes 二次扫池（HTTP/2 跨域名连接合并！）</text>
+      <text x="56" y="246" fill="#c4b5fd" font-size="10">RouteSelector 解析多 IP → 若已有同 IP 且证书 SAN 覆盖的 H2 连接，直接 Coalesce！</text>
+
+      <!-- Tier 4 -->
+      <rect x="42" y="272" width="494" height="54" rx="7" fill="#422006" stroke="#f59e0b" stroke-width="1.4"/>
+      <text x="56" y="292" fill="#fef3c7" font-size="11.5" font-weight="700">Tier 4 · 新建 RealConnection 执行 TCP 三次握手 + TLS ALPN 握手</text>
+      <text x="56" y="312" fill="#fde68a" font-size="10">最重路径（1~3 RTT）· 失败则写入 RouteDatabase.failedRoutes 黑名单</text>
+
+      <!-- Tier 5 -->
+      <rect x="42" y="338" width="494" height="62" rx="7" fill="#4c0519" stroke="#f43f5e" stroke-width="1.4"/>
+      <text x="56" y="358" fill="#ffe4e6" font-size="11.5" font-weight="700">Tier 5 · 入池前并发去重（requireMultiplexed = true 三次扫池）</text>
+      <text x="56" y="376" fill="#fda4af" font-size="10">冷启动多线程竞态新建 H2 时：若对手已抢先入池，主动 close() 己方冗余 Socket，</text>
+      <text x="56" y="391" fill="#fda4af" font-size="10">复用胜者连接，确保同域名全 App 仅维持 1 条 HTTP/2 物理 TCP！</text>
+
+      <!-- Down arrows between tiers -->
+      <line x1="289" y1="132" x2="289" y2="142" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#ef-sky)"/>
+      <line x1="289" y1="194" x2="289" y2="204" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#ef-sky)"/>
+      <line x1="289" y1="260" x2="289" y2="270" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#ef-amb)"/>
+      <line x1="289" y1="326" x2="289" y2="336" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#ef-amb)"/>
+
+      <!-- Right: Health Check + Pool + Leak Detection -->
+      <rect x="576" y="46" width="320" height="114" rx="10" fill="#1e293b" stroke="#10b981" stroke-width="1.4"/>
+      <text x="736" y="68" text-anchor="middle" fill="#34d399" font-size="12" font-weight="700">复用前健康探活 isHealthy()</text>
+      <text x="592" y="90" fill="#cbd5e1" font-size="10.2">• H2：检查 !isShutdown 与最近心跳</text>
+      <text x="592" y="108" fill="#cbd5e1" font-size="10.2">• H1.1：临时设 soTimeout = 1ms 试读</text>
+      <text x="592" y="126" fill="#6ee7b7" font-size="10.2">  - 抛 SocketTimeoutException → 存活！</text>
+      <text x="592" y="144" fill="#fca5a5" font-size="10.2">  - 立刻读到 EOF(-1) → 半开死链，淘汰！</text>
+
+      <rect x="576" y="176" width="320" height="112" rx="10" fill="#1e293b" stroke="#fbbf24" stroke-width="1.4"/>
+      <text x="736" y="198" text-anchor="middle" fill="#fcd34d" font-size="12" font-weight="700">RealConnectionPool 清理策略</text>
+      <text x="592" y="220" fill="#cbd5e1" font-size="10.2">• TaskRunner 单任务按需调度（零空转）</text>
+      <text x="592" y="238" fill="#cbd5e1" font-size="10.2">• 空闲时长 &gt;= 5 min → 立刻淘汰</text>
+      <text x="592" y="256" fill="#cbd5e1" font-size="10.2">• 空闲连接数 &gt; maxIdle(5) → 淘汰最老</text>
+      <text x="592" y="274" fill="#fbbf24" font-size="10.2">• 锁外 socket.closeQuietly() 防阻塞</text>
+
+      <rect x="576" y="304" width="320" height="114" rx="10" fill="#4c0519" stroke="#f43f5e" stroke-width="1.4"/>
+      <text x="736" y="326" text-anchor="middle" fill="#ffe4e6" font-size="12" font-weight="700">CallReference 弱引用泄漏自检</text>
+      <text x="592" y="348" fill="#fda4af" font-size="10.2">• connection.calls 存 WeakReference&lt;Call&gt;</text>
+      <text x="592" y="366" fill="#fda4af" font-size="10.2">• 业务忘关 Body → Call 被 GC → get()==null</text>
+      <text x="592" y="384" fill="#fde68a" font-size="10.2">• 打印预存 callStackTrace 精准定位代码行</text>
+      <text x="592" y="402" fill="#fda4af" font-size="10.2">• 回拨 idleAtNs 强杀受污染 Socket 止损</text>
+
+      <line x1="554" y1="168" x2="574" y2="104" stroke="#34d399" stroke-width="1.6" marker-end="url(#ef-em)"/>
+      <line x1="554" y1="230" x2="574" y2="230" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#ef-amb)"/>
+    </svg>
+    <div class="diagram-caption">图 5-1：ExchangeFinder 五级连接复用漏斗、1ms 半开连接探活与 RealConnectionPool 弱引用自检全景图</div>
+  </div>
+
+  <h3 id="sec-5-1-routeselector"><code>RouteSelector</code> 多 IP 容灾与 <code>isHealthy()</code> 1ms 探活源码</h3>
+  <p>当一个域名经 DNS 解析返回多个 IP（例如双机房 IPv4/IPv6 地址 <code>[IP_1, IP_2, IP_3]</code>）时：</p>
+  <ul>
+    <li><strong>失败路由自动降级（<code>RouteDatabase</code>）</strong>：若 <code>IP_1</code> 建连超时抛出 <code>RouteException</code>，全局共享的 <code>RouteDatabase</code> 立即把 <code>Route(IP_1)</code> 放入 <code>failedRoutes</code> 黑名单。重试时 <code>RouteSelector</code> 会优先尝试健康的 <code>IP_2</code>、<code>IP_3</code>，把黑名单路由推迟到 <code>postponedRoutes</code> 末尾作为最后兜底；一旦某次兜底成功，<code>RouteDatabase.connected(route)</code> 自动将其洗白移出黑名单。</li>
+    <li><strong>半开连接探测（<code>RealConnection.isHealthy()</code>）</strong>：为了防止复用到一条早已被服务端 <code>FIN/RST</code> 关掉的死 TCP 连接，<code>ExchangeFinder.findHealthyConnection()</code> 在返回池中连接前会做健康检查——对 HTTP/1.1 深度检查时，Okio 甚至用了一个极为精妙的“1 毫秒试读技巧”：</li>
+  </ul>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> okhttp3/internal/Util.kt — Socket.isHealthy(source) 1ms 无损探活源码</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">internal fun Socket.isHealthy(source: BufferedSource): Boolean {
+  return try {
+    val readTimeout = soTimeout
+    try {
+      soTimeout = 1 // 临时把阻塞读超时设为极短的 1ms
+      // 若此时立刻返回 true (EOF)，说明对端早已发过 FIN 断连，连接已死！
+      !source.exhausted()
+    } finally {
+      soTimeout = readTimeout // 无论如何立刻恢复原始 readTimeout
+    }
+  } catch (_: SocketTimeoutException) {
+    // ✅ 妙招：1ms 内没有读到 EOF 反而超时，恰恰证明连接静默健康，可放心复用！
+    true
+  } catch (_: IOException) {
+    false // 收到 RST 或 Socket 已关闭，连接已死
+  }
+}</code></pre>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-5-2">
+  <h2>5.2 <code>RealConnectionPool</code> 清理引擎与弱引用泄漏自检内核</h2>
+  <p>大多数人只背过“默认连接池保留 5 个空闲连接、最长存活 5 分钟（<code>ConnectionPool(5, 5, TimeUnit.MINUTES)</code>）”，但真正决定线上稳定性的，是它的 <strong><code>TaskRunner</code> 精确唤醒清理算法</strong> 与 <strong><code>CallReference</code> 弱引用泄漏自检机制</strong>。</p>
+
+  <h3 id="sec-5-2-cleanup">后台单任务 <code>TaskRunner</code> 清理源码深潜</h3>
+  <p>OkHttp 4.x 全面抛弃了 3.x 的阻塞 <code>wait(nanos)</code> 后台常驻清理线程，改为挂载到全局共享的 <code>TaskRunner</code>。每当新连接入池或请求归还连接，触发一次 <code>cleanup(now)</code>，并精确计算下一次需要唤醒的纳秒延迟（若连接池彻底清空，返回 <code>-1L</code> 停止调度，实现 <strong>零后台 CPU 唤醒</strong>）：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> okhttp3/internal/connection/RealConnectionPool.kt (4.12.x 清理引擎源码)</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">fun cleanup(now: Long): Long {
+  var inUseConnectionCount = 0
+  var idleConnectionCount = 0
+  var longestIdleConnection: RealConnection? = null
+  var longestIdleDurationNs = Long.MIN_VALUE
+
+  // 遍历池中所有连接（connections 为 ConcurrentLinkedQueue）
+  for (connection in connections) {
+    synchronized(connection) {
+      // ① 统计该连接上真实活跃的 RealCall 引用数（同时顺手扫出被 GC 的泄漏引用！）
+      if (pruneAndGetAllocationCount(connection, now) &gt; 0) {
+        inUseConnectionCount++
+      } else {
+        idleConnectionCount++
+        val idleDurationNs = now - connection.idleAtNs
+        if (idleDurationNs &gt; longestIdleDurationNs) {
+          longestIdleDurationNs = idleDurationNs
+          longestIdleConnection = connection
+        }
+      }
+    }
+  }
+
+  when {
+    // ② 触发淘汰：空闲超 5 分钟，或空闲连接总数超过 maxIdleConnections (默认 5)
+    longestIdleDurationNs &gt;= this.keepAliveDurationNs ||
+      idleConnectionCount &gt; this.maxIdleConnections -&gt; {
+      val connection = longestIdleConnection!!
+      synchronized(connection) {
+        if (connection.calls.isNotEmpty()) return 0L // 刚好被新请求抢走，立刻重新巡检
+        connection.noNewExchanges = true
+        connections.remove(connection)
+      }
+      // ✅ 在锁外物理关闭 Socket，防止 close() 系统调用阻塞其他并发请求获取连接
+      connection.socket().closeQuietly()
+      return 0L // 刚淘汰了 1 条，立刻继续巡检是否还有其他超限连接
+    }
+    // ③ 还有空闲连接未到期：精准睡眠到最老空闲连接即将到期的那一刻
+    idleConnectionCount &gt; 0 -&gt; return keepAliveDurationNs - longestIdleDurationNs
+    // ④ 全都是正在活跃使用的连接：5 分钟后再巡检
+    inUseConnectionCount &gt; 0 -&gt; return keepAliveDurationNs
+    // ⑤ 连接池已彻底清空：返回 -1L 彻底休眠，零电量损耗
+    else -&gt; return -1L
+  }
+}</code></pre>
+  </div>
+
+  <h3 id="sec-5-2-leak">惊艳源码：<code>CallReference</code> 弱引用如何精准定位未关闭 <code>ResponseBody</code>？</h3>
+  <p>Java/Kotlin 的 <code>finalize()</code> 既不可靠又严重拖慢 GC。OkHttp 另辟蹊径：当 <code>RealCall</code> 启动时提前抓拍当前线程的创建堆栈 <code>callStackTrace</code>，并在绑定 <code>RealConnection</code> 时把一个 <strong><code>CallReference(realCall, callStackTrace) : WeakReference&lt;RealCall&gt;</code></strong> 放进 <code>connection.calls</code> 列表。如果业务忘记关流，当外部不再持有该 <code>Call</code> 并发生一次 GC 后，<code>reference.get()</code> 会变成 <code>null</code>：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> pruneAndGetAllocationCount() — 弱引用抓漏与自愈止损源码</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">private fun pruneAndGetAllocationCount(connection: RealConnection, now: Long): Int {
+  val references = connection.calls // MutableList&lt;Reference&lt;RealCall&gt;&gt;
+  var i = 0
+  while (i &lt; references.size) {
+    val reference = references[i]
+    if (reference.get() != null) {
+      i++
+      continue // RealCall 仍被业务持有，属于正常占用
+    }
+
+    // 🚨 抓现行！RealCall 已被 GC 回收，但它至死没有调用 releaseConnectionNoEvents() 归还连接！
+    val callReference = reference as CallReference
+    val message = "A connection to ${connection.route().address.url} was leaked. " +
+      "Did you forget to close a response body?"
+    // 打印发起该请求时预存的精准业务调用栈，直指漏写 .use {} 的代码行！
+    Platform.get().logCloseableLeak(message, callReference.callStackTrace)
+
+    references.removeAt(i)
+    connection.noNewExchanges = true // 该 Socket 缓冲区里可能还留着未读完的脏字节，严禁再复用！
+
+    if (references.isEmpty()) {
+      // 将 idleAtNs 强行回拨 5 分钟，促使外层 cleanup() 立刻物理关闭并淘汰这条泄漏连接！
+      connection.idleAtNs = now - keepAliveDurationNs
+      return 0
+    }
+  }
+  return references.size
+}</code></pre>
+  </div>
+
+  <div class="callout warn">
+    <div class="callout-title">⚠️ 生产警钟：严禁无视 Logcat 中的 <code>A connection to ... was leaked</code></div>
+    <p>很多工程师看到这条日志只是 Warning、App 也没崩就置之不理——大错特错！它意味着每次触发该接口都会白白浪费 1 条 TCP/TLS 长连接，并且直到下一次 GC 触发才会强杀回收，在高并发下很快就会把连接池打穿、把服务器端口耗尽，甚至导致 Android 进程 FD 泄漏崩溃！</p>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-5-3">
+  <h2>5.3 交互式实验室：连接池与 Dispatcher 并发调度模拟器</h2>
+  <p>结合第 2 章与本章源码，调整下方瞬时并发请求数、目标域名数、<code>Dispatcher</code> 双阈值、协商协议（HTTP/1.1 vs HTTP/2）与连接池 <code>maxIdleConnections</code>，实时推演 <code>runningAsyncCalls</code>、队列积压、峰值物理 TCP/TLS Socket 数、连接池淘汰抖动以及整批请求完成耗时：</p>
+
+  <div class="widget-box" id="ok-pool-sim">
+    <div class="widget-header">
+      <span class="widget-title">⚡ OkHttp Dispatcher &amp; RealConnectionPool 并发模拟器</span>
+      <span class="topic-chip">实时算法推演</span>
+    </div>
+    <div class="widget-grid">
+      <div class="form-group">
+        <label for="sim-total-req"><span>瞬时并发请求数</span><span id="val-total-req">24 个</span></label>
+        <input id="sim-total-req" type="range" min="1" max="120" step="1" value="24" />
+      </div>
+      <div class="form-group">
+        <label for="sim-hosts"><span>请求分散的目标 Host 数</span></label>
+        <select id="sim-hosts">
+          <option value="1" selected>1 个主域名（单域高并发）</option>
+          <option value="2">2 个域名（API + CDN）</option>
+          <option value="4">4 个域名（多业务子域）</option>
+          <option value="8">8 个域名（广泛聚合）</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="sim-max-req"><span>Dispatcher.maxRequests</span><span id="val-max-req">64</span></label>
+        <input id="sim-max-req" type="range" min="8" max="128" step="4" value="64" />
+      </div>
+      <div class="form-group">
+        <label for="sim-max-host"><span>Dispatcher.maxRequestsPerHost</span><span id="val-max-host">5</span></label>
+        <input id="sim-max-host" type="range" min="2" max="32" step="1" value="5" />
+      </div>
+      <div class="form-group">
+        <label for="sim-protocol"><span>底层协商协议 (ALPN)</span></label>
+        <select id="sim-protocol">
+          <option value="http11">HTTP/1.1 Keep-Alive (1 Stream / TCP)</option>
+          <option value="h2" selected>HTTP/2 多路复用 (100 Streams / TCP)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="sim-max-idle"><span>ConnectionPool.maxIdleConnections</span><span id="val-max-idle">5</span></label>
+        <input id="sim-max-idle" type="range" min="1" max="16" step="1" value="5" />
+      </div>
+      <div class="form-group">
+        <label for="sim-rtt"><span>单请求平均耗时 (含 RTT)</span><span id="val-rtt">120 ms</span></label>
+        <input id="sim-rtt" type="range" min="20" max="400" step="10" value="120" />
+      </div>
+    </div>
+
+    <div class="sim-results">
+      <div class="sim-metric">
+        <div class="sim-metric-label">立即执行 (runningAsyncCalls)</div>
+        <div class="sim-metric-val" id="out-running">5</div>
+        <div class="sim-metric-sub" id="out-running-sub">受限单域阈值</div>
+      </div>
+      <div class="sim-metric">
+        <div class="sim-metric-label">队列积压 (readyAsyncCalls)</div>
+        <div class="sim-metric-val" id="out-queued">19</div>
+        <div class="sim-metric-sub">等待前序 finished() 唤醒</div>
+      </div>
+      <div class="sim-metric">
+        <div class="sim-metric-label">峰值物理 TCP/TLS 连接数</div>
+        <div class="sim-metric-val" id="out-sockets">1</div>
+        <div class="sim-metric-sub" id="out-sockets-sub">HTTP/2 单连接多路复用</div>
+      </div>
+      <div class="sim-metric">
+        <div class="sim-metric-label">峰值回落后池内淘汰连接</div>
+        <div class="sim-metric-val" id="out-evicted">0</div>
+        <div class="sim-metric-sub">超出 maxIdleConnections 即关闭</div>
+      </div>
+      <div class="sim-metric">
+        <div class="sim-metric-label">全批次完成估算总耗时</div>
+        <div class="sim-metric-val" id="out-total-time">600 ms</div>
+        <div class="sim-metric-sub" id="out-waves">需 5 轮波次排队</div>
+      </div>
+    </div>
+
+    <div class="sim-bar-wrap">
+      <div style="font-size:0.82rem;font-weight:700;color:var(--text-primary);">首轮瞬时调度分布（运行中 vs 队列积压）</div>
+      <div class="sim-bar">
+        <div id="bar-running" class="sim-bar-pool" style="width:21%;"></div>
+        <div id="bar-queued" class="sim-bar-arr" style="width:79%;"></div>
+      </div>
+      <div class="sim-legend">
+        <span><i class="legend-dot" style="background:#10b981;"></i><span id="bar-legend-run">运行中: 5</span></span>
+        <span><i class="legend-dot" style="background:#8b5cf6;"></i><span id="bar-legend-queue">队列等待: 19</span></span>
+      </div>
+      <div id="out-bottleneck" style="margin-top:10px;font-size:0.84rem;color:var(--text-secondary);padding:8px 10px;background:var(--bg-subtle);border-radius:6px;">
+        分析结论加载中...
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="callout tip">
+  <div class="callout-title">✅ 本章核心速记 / 实践检查清单</div>
+  <ul>
+    <li><strong>五级漏斗</strong>：当前 Call 连接 → 无路由扫池 → DNS 后带路由扫池（支持 HTTP/2 跨域名 Coalescing）→ 建新 TCP/TLS → 入池前 H2 并发去重。</li>
+    <li><strong>双层容灾</strong>：<code>RouteDatabase</code> 自动拉黑故障 IP 并由 <code>RouteSelector</code> 切至备选 IP；<code>isHealthy()</code> 用 1ms 试读精准剔除服务端半开死链。</li>
+    <li><strong>池清理与防漏</strong>：默认 5 空闲 / 5 分钟，基于 <code>TaskRunner</code> 精确唤醒且锁外关 Socket；依靠 <code>CallReference</code> 弱引用 + 预采堆栈揪出未关 <code>ResponseBody</code>。</li>
+    <li><strong>参数配比</strong>：多域名高频业务可适度把 <code>maxIdleConnections</code> 从 5 上调至 8~10，避免 HTTP/1.1 突发流量后的频繁建连与淘汰抖动。</li>
+  </ul>
+</div>
+
+
+        <nav class="page-pager" aria-label="章节翻页">
+  <a class="pager-card" href="./04-retry-bridge-callserver.html"><span class="pager-label">← 上一章</span><span class="pager-title">第 4 章：RetryAndFollowUp 容灾重试、Bridge 协议补全与 CallServer 编解码</span></a>
+  <a class="pager-card next" href="./06-http2-multiplexing.html"><span class="pager-label">下一章 →</span><span class="pager-title">第 6 章：HTTP/1.1 Keep-Alive 与 HTTP/2 帧分片多路复用引擎</span></a>
+</nav>
+
+        <footer class="manual-footer">
+          <p><strong>OkHttp 4.x 权威指南：源码架构、协议内核与性能调优</strong> · <a href="../index.html" style="color:var(--accent);text-decoration:none;font-weight:700;">返回电子书封面与总目录</a></p>
+          <p>按 <code>⌘K</code> / <code>Ctrl+K</code> 可跨全书 10 章实时检索源码类名、架构图与踩坑点。</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-label="全书搜索">
+    <div class="search-dialog">
+      <div class="search-input-wrap">
+        <span>🔍</span>
+        <input id="search-input" type="text" data-hint="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." placeholder="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." autocomplete="off" />
+        <button id="search-close" class="icon-btn" type="button" style="height:28px;padding:0 10px;font-size:0.78rem;">ESC</button>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <button id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部">↑</button>
+
+  <script src="../assets/search-index.js"></script>
+  <script src="../assets/app.js"></script>
+  <script src="../assets/extra.js"></script>
+</body>
+</html>

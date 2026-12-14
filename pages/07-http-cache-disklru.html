@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-font="md">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="系统梳理 RFC 7234 强缓存与 304 协商缓存（ETag/Last-Modified），逐分支拆解 CacheStrategy.Factory.compute() 状态机与 CacheInterceptor 旁路流式写盘，解剖 DiskLruCache .0/.1 双文件与 journal 事务，实战弱网离线 max-stale 缓存并附交互式缓存策略决策器。" />
+  <title>第 7 章：RFC 7234 HTTP 缓存协议、CacheInterceptor 状态机与 DiskLruCache · OkHttp 4.x 深度指南</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+</head>
+<body data-base=".." data-book-id="android-okhttp-manual" data-chapter-slug="07-http-cache-disklru.html" data-chapter-title="第 7 章：RFC 7234 HTTP 缓存协议、CacheInterceptor 状态机与 DiskLruCache">
+  <div id="reading-progress" aria-hidden="true"></div>
+
+  <header class="top-header">
+    <div class="header-left">
+      <button id="menu-btn" class="menu-btn" aria-label="打开书目导航">☰</button>
+      <a class="brand" href="../index.html">
+        <span>OkHttp 4.x 深度指南</span>
+        <span class="brand-badge">4.12.x 电子书版</span>
+      </a>
+      <span class="header-chapter-pill">第 07 / 10 章 · HTTP 缓存与 DiskLru</span>
+    </div>
+    <div class="header-right">
+      <button id="search-trigger" class="search-trigger" type="button" aria-label="全书搜索">
+        <span>🔍 <span class="search-text">全书搜索源码 / 踩坑...</span></span>
+        <span class="search-kbd">⌘K</span>
+      </button>
+      <button id="font-toggle" class="icon-btn" type="button" aria-label="调整字号">字号 A</button>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换主题">🌙 暗黑</button>
+    </div>
+  </header>
+
+  <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+  <div class="layout" id="top">
+    <aside id="sidebar" class="sidebar" aria-label="全书目录与本章大纲">
+      <div class="book-progress-bar">
+        <span>📚 阅读进度</span>
+        <strong id="book-progress-text" data-total="10">已读 0 / 10 章</strong>
+      </div>
+      <ul class="module-nav-list" style="margin-bottom:10px;padding-bottom:8px;"><li><a class="module-nav-link" href="../index.html"><span class="mod-num">📖</span><span>返回电子书封面与总目录</span></a></li></ul>
+      <details class="sidebar-part" open><summary>第一篇：核心架构、调度器与拦截器责任链</summary><ul><li data-track-slug="01-architecture-eventlistener.html"><a class="module-nav-link " href="./01-architecture-eventlistener.html"><span class="mod-num">01</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">架构与 EventListener</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="02-dispatcher-concurrency.html"><a class="module-nav-link " href="./02-dispatcher-concurrency.html"><span class="mod-num">02</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Dispatcher 并发调度</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="03-interceptor-chain-builtin.html"><a class="module-nav-link " href="./03-interceptor-chain-builtin.html"><span class="mod-num">03</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">洋葱责任链与拦截器</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第二篇：连接池、HTTP/2、缓存与 Okio 零拷贝内核</summary><ul><li data-track-slug="04-retry-bridge-callserver.html"><a class="module-nav-link " href="./04-retry-bridge-callserver.html"><span class="mod-num">04</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">重试、桥接与编解码</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="05-connection-pool-finder.html"><a class="module-nav-link " href="./05-connection-pool-finder.html"><span class="mod-num">05</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">寻址与连接池内核</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="06-http2-multiplexing.html"><a class="module-nav-link " href="./06-http2-multiplexing.html"><span class="mod-num">06</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP/2 多路复用引擎</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="07-http-cache-disklru.html"><a class="module-nav-link current" href="./07-http-cache-disklru.html"><span class="mod-num">07</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">HTTP 缓存与 DiskLru</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="08-okio-zerocopy-timeout.html"><a class="module-nav-link " href="./08-okio-zerocopy-timeout.html"><span class="mod-num">08</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Okio 零拷贝与看门狗</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <details class="sidebar-part" open><summary>第三篇：网络安全、弱网调优与线上排障宝典</summary><ul><li data-track-slug="09-tls-httpdns-auth-progress.html"><a class="module-nav-link " href="./09-tls-httpdns-auth-progress.html"><span class="mod-num">09</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">安全、HttpDNS 与鉴权</span><span class="read-check" title="已阅读">✓</span></a></li><li data-track-slug="10-perf-pitfalls-appendix.html"><a class="module-nav-link " href="./10-perf-pitfalls-appendix.html"><span class="mod-num">10</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">排障、Top 18 与源码索引</span><span class="read-check" title="已阅读">✓</span></a></li></ul></details>
+      <div class="sidebar-section-title" style="margin-top:12px;border-top:1px solid var(--border-color);padding-top:12px;">
+        <span>本章大纲</span>
+        <span>约 19 分钟</span>
+      </div>
+      <ul class="toc-list">
+        <li><a class="toc-link level-h2" href="#sec-7-1">7.1 RFC 7234 HTTP 缓存协议与自动失效机制</a></li>
+        <li><a class="toc-link level-h3" href="#sec-7-1-strong-vs-cond">强缓存 vs 协商缓存（Conditional Request）核心 Header 对照</a></li>
+        <li><a class="toc-link level-h2" href="#sec-7-2">7.2 CacheStrategy.Factory.compute() 状态机与旁路写盘源码</a></li>
+        <li><a class="toc-link level-h3" href="#sec-7-2-source">CacheInterceptor.intercept() 旁路 Tee 流写入源码精析</a></li>
+        <li><a class="toc-link level-h2" href="#sec-7-3">7.3 DiskLruCache 双文件结构与弱网离线强制缓存实战</a></li>
+        <li><a class="toc-link level-h3" href="#sec-7-3-disklru">DiskLruCache .0 / .1 双文件与 journal 事务防损坏</a></li>
+        <li><a class="toc-link level-h3" href="#sec-7-3-offline">生产实战：离线弱网 max-stale 强制兜底与无头服务端改写</a></li>
+        <li><a class="toc-link level-h2" href="#sec-7-4">7.4 交互式实验室：HTTP CacheStrategy 决策模拟器</a></li>
+      </ul>
+    </aside>
+
+    <main class="main-content">
+      <div class="content-container">
+        <div class="breadcrumb">
+          <a href="../index.html">📖 全书封面</a>
+          <span>/</span>
+          <span>第 07 章 · HTTP 缓存与 DiskLru</span>
+          <span>·</span>
+          <span class="read-time-pill">预计阅读 19 分钟</span>
+        </div>
+
+        <section class="hero module-hero">
+          <div class="hero-tags">
+            <span class="hero-tag">第二篇 · 第 7 章</span>
+            <span class="hero-tag">OkHttp 4.12.x 源码基准</span><span class="hero-tag">Kotlin 工程实战</span>
+          </div>
+          <h1>第 7 章：RFC 7234 HTTP 缓存协议、CacheInterceptor 状态机与 DiskLruCache</h1>
+          <p class="hero-desc">系统梳理 RFC 7234 强缓存与 304 协商缓存（ETag/Last-Modified），逐分支拆解 CacheStrategy.Factory.compute() 状态机与 CacheInterceptor 旁路流式写盘，解剖 DiskLruCache .0/.1 双文件与 journal 事务，实战弱网离线 max-stale 缓存并附交互式缓存策略决策器。</p>
+        </section>
+
+<div class="callout note">
+  <div class="callout-title">🎯 本章核心问题（带着问题读源码）</div>
+  <ol>
+    <li>为什么说 <code>Cache-Control: no-cache</code> 并不是“不写入缓存”？它与 <code>no-store</code>、<code>max-age</code>、<code>ETag</code>、<code>304 Not Modified</code> 究竟是如何协同工作的？</li>
+    <li><code>CacheStrategy.Factory.compute()</code> 返回的二元组 <code>(networkRequest, cacheResponse)</code> 有哪 4 种组合状态？什么情况下 OkHttp 会自己合成一个 <code>504 Unsatisfiable Request</code>？</li>
+    <li>为什么 <code>DiskLruCache</code> 要把每个缓存条目拆成 <code>.0</code> 和 <code>.1</code> 两个独立文件？<code>journal</code> 事务日志如何保证写到一半 App 闪退时绝不读出损坏的残缺 JSON？</li>
+    <li>如果后端网关不返回 <code>Cache-Control</code> 头，客户端如何用“应用拦截器 + 网络拦截器”双剑合璧，落地断网 <code>max-stale</code> 离线强制兜底缓存？</li>
+  </ol>
+</div>
+
+<section class="doc-section" id="sec-7-1">
+  <h2>7.1 RFC 7234 HTTP 缓存协议与自动失效机制</h2>
+  <p>OkHttp 的磁盘缓存并非简单的“URL → JSON 字符串”键值缓存，而是严格遵循 <strong>RFC 7234（HTTP/1.1 Caching）</strong> 实现的完整协议状态机。工程落地前必须吃透三条核心协议规则：</p>
+  <ul>
+    <li><strong>只缓存 <code>GET</code> 请求</strong>：只有 <code>GET</code> 方法且响应状态码属于可缓存集合（<code>200/203/204/300/301/308/404/405/410/414/501</code>，或带显式 <code>max-age/Expires</code> 头的 <code>302/307</code>）才会被写入 <code>DiskLruCache</code>。</li>
+    <li><strong>非幂等写操作自动失效旧缓存</strong>：当你对同一个 URL 发起 <code>POST / PUT / PATCH / DELETE / MOVE</code> 请求时，<code>CacheInterceptor</code> 会自动调用 <code>cache.remove(request)</code> 失效该 URL 对应的旧 GET 缓存，确保读写一致性。</li>
+    <li><strong><code>Vary</code> 头维度校验</strong>：如果服务端返回了 <code>Vary: Accept-Language, User-Agent</code>，OkHttp 命中缓存时会严格比对新旧请求中所有 <code>Vary</code> 指定头的值是否完全一致（如果返回 <code>Vary: *</code> 则永不命中缓存）。</li>
+  </ul>
+
+  <h3 id="sec-7-1-strong-vs-cond">强缓存 vs 协商缓存（Conditional Request）核心 Header 对照</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>缓存阶段</th>
+          <th>服务端响应头</th>
+          <th>客户端请求头（OkHttp 自动处理）</th>
+          <th>网络开销与结果</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>强缓存（Fresh）</strong></td>
+          <td><code>Cache-Control: max-age=60</code><br><code>Expires: Wed, 21 Oct ...</code>（优先级低于 <code>max-age</code>）</td>
+          <td>可配合 <code>min-fresh=N</code> / <code>max-stale=N</code> 调整新鲜度容忍区间</td>
+          <td><strong>0 字节网络传输！</strong><code>CacheInterceptor</code> 直接短路返回本地缓存，跳过 <code>ConnectInterceptor</code> 与所有网络拦截器。</td>
+        </tr>
+        <tr>
+          <td><strong>协商缓存（Stale → 304）</strong></td>
+          <td><code>ETag: "w/8a91c"</code>（优先级更高）<br><code>Last-Modified: ...</code></td>
+          <td>OkHttp 自动注入：<br><code>If-None-Match: "w/8a91c"</code><br><code>If-Modified-Since: ...</code></td>
+          <td>仅传输几百字节 HTTP 头；内容未变返回 <strong><code>304 Not Modified</code>（无 Body）</strong>，复用本地磁盘响应体并刷新过期时间。</td>
+        </tr>
+        <tr>
+          <td><strong>禁止存储 / 强制校验</strong></td>
+          <td><code>Cache-Control: no-store</code>（彻底不落盘）<br><code>Cache-Control: no-cache</code>（可落盘，但每次必回源校验）</td>
+          <td><code>CacheControl.FORCE_NETWORK</code>（等价 <code>no-cache</code>）<br><code>CacheControl.FORCE_CACHE</code>（等价 <code>only-if-cached, max-stale=MAX</code>）</td>
+          <td><code>no-store</code> 绝不读写磁盘；<code>no-cache</code> 每次走协商缓存（省流量但不省 RTT）。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-title">💡 高频概念纠偏：<code>no-cache</code> 不是“不缓存”！</div>
+    <p>无数工程师把 <code>Cache-Control: no-cache</code> 误解为“不写入磁盘缓存”。实际上 RFC 7234 明确规定：<strong><code>no-store</code> 才是禁止写入任何本地存储</strong>（适用于支付流水、隐私令牌）；而 <strong><code>no-cache</code> 允许写入磁盘，只是在使用前必须先向服务端发起一次带 <code>If-None-Match</code> / <code>If-Modified-Since</code> 的协商校验</strong>，若返回 304 依然直接复用本地 Body，极其适合“需要强实时性但包体较大（如 500KB 皮肤/配置表）”的接口！</p>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-7-2">
+  <h2>7.2 <code>CacheStrategy.Factory.compute()</code> 状态机与旁路写盘源码</h2>
+  <p><code>CacheInterceptor</code> 把所有 RFC 7234 的时间计算与指令解析全部委托给 <code>CacheStrategy.Factory(nowMillis, request, cacheResponse).compute()</code>，最终输出核心二元组 <strong><code>CacheStrategy(networkRequest: Request?, cacheResponse: Response?)</code></strong>：</p>
+
+  <div class="diagram-card">
+    <svg viewBox="0 0 920 445" width="920" height="445" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OkHttp CacheStrategy.Factory.compute() RFC 7234 缓存决策状态机图">
+      <defs>
+        <marker id="cs-sky" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+        </marker>
+        <marker id="cs-em" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+        </marker>
+        <marker id="cs-amb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+        </marker>
+        <marker id="cs-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="920" height="445" rx="14" fill="#0f172a"/>
+      <text x="460" y="28" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700" font-family="system-ui, sans-serif">CacheStrategy.Factory.compute() 决策状态机（RFC 7234 全分支）</text>
+
+      <!-- Step 1: Entry -->
+      <rect x="315" y="44" width="290" height="42" rx="8" fill="#1e3a5f" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="460" y="69" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">1. cache.get(request) 查找本地缓存</text>
+
+      <!-- Branch 1: Miss or Uncacheable -->
+      <line x1="315" y1="65" x2="170" y2="65" stroke="#f87171" stroke-width="1.6"/>
+      <line x1="170" y1="65" x2="170" y2="114" stroke="#f87171" stroke-width="1.6" marker-end="url(#cs-red)"/>
+      <text x="242" y="58" text-anchor="middle" fill="#fca5a5" font-size="10">无缓存 / 非可缓存 / 缺 TLS 握手</text>
+
+      <rect x="34" y="116" width="272" height="60" rx="8" fill="#4c0519" stroke="#f43f5e" stroke-width="1.4"/>
+      <text x="170" y="138" text-anchor="middle" fill="#ffe4e6" font-size="11.5" font-weight="700">仅走网络 (netReq, null)</text>
+      <text x="170" y="156" text-anchor="middle" fill="#fda4af" font-size="10">若请求带 only-if-cached →</text>
+      <text x="170" y="170" text-anchor="middle" fill="#fbbf24" font-size="10" font-family="monospace">直接合成 504 Unsatisfiable Request</text>
+
+      <!-- Step 2: Check no-cache / conditions -->
+      <line x1="460" y1="86" x2="460" y2="114" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#cs-sky)"/>
+      <text x="530" y="104" fill="#93c5fd" font-size="10">命中缓存且满足 isCacheable</text>
+
+      <rect x="330" y="116" width="260" height="58" rx="8" fill="#1e293b" stroke="#8b5cf6" stroke-width="1.4"/>
+      <text x="460" y="138" text-anchor="middle" fill="#ddd6fe" font-size="11.5" font-weight="700">2. 计算缓存年龄 age 与新鲜度</text>
+      <text x="460" y="155" text-anchor="middle" fill="#cbd5e1" font-size="10" font-family="monospace">age + minFresh &lt; fresh + maxStale ?</text>
+      <text x="460" y="168" text-anchor="middle" fill="#94a3b8" font-size="9.5">且双方均无 no-cache / 显式条件头</text>
+
+      <!-- Branch 2: Fresh Hit (Right) -->
+      <line x1="590" y1="145" x2="755" y2="145" stroke="#34d399" stroke-width="1.8"/>
+      <line x1="755" y1="145" x2="755" y2="206" stroke="#34d399" stroke-width="1.8" marker-end="url(#cs-em)"/>
+      <text x="678" y="138" text-anchor="middle" fill="#6ee7b7" font-size="10.5" font-weight="700">YES · 强缓存新鲜！</text>
+
+      <rect x="622" y="208" width="268" height="74" rx="8" fill="#064e3b" stroke="#10b981" stroke-width="1.6"/>
+      <text x="756" y="230" text-anchor="middle" fill="#a7f3d0" font-size="12" font-weight="700">强缓存短路 (null, cacheResp)</text>
+      <text x="756" y="249" text-anchor="middle" fill="#d1fae5" font-size="10.5">直接返回本地 200 OK（0 流量 / 0 RTT）</text>
+      <text x="756" y="268" text-anchor="middle" fill="#6ee7b7" font-size="9.5" font-family="monospace">不进入 ConnectInterceptor 与网络层</text>
+
+      <!-- Branch 3: Stale / Needs Validation (Down) -->
+      <line x1="460" y1="174" x2="460" y2="206" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#cs-amb)"/>
+      <text x="536" y="195" fill="#fde68a" font-size="10">NO · 已过期或要求 no-cache 校验</text>
+
+      <rect x="304" y="208" width="292" height="74" rx="8" fill="#422006" stroke="#f59e0b" stroke-width="1.5"/>
+      <text x="450" y="230" text-anchor="middle" fill="#fef3c7" font-size="11.5" font-weight="700">3. 检查校验器（ETag / Last-Modified）</text>
+      <text x="450" y="249" text-anchor="middle" fill="#fde68a" font-size="10" font-family="monospace">ETag → 注入 If-None-Match</text>
+      <text x="450" y="266" text-anchor="middle" fill="#fde68a" font-size="10" font-family="monospace">Last-Modified → 注入 If-Modified-Since</text>
+
+      <!-- Branch 3a: No validator -> Left back to pure network -->
+      <line x1="304" y1="245" x2="170" y2="245" stroke="#f87171" stroke-width="1.6"/>
+      <line x1="170" y1="245" x2="170" y2="178" stroke="#f87171" stroke-width="1.6" marker-end="url(#cs-red)"/>
+      <text x="236" y="238" text-anchor="middle" fill="#fca5a5" font-size="10">无任何校验头 → 丢弃缓存</text>
+
+      <!-- Branch 3b: Has validator -> Conditional Network Request -->
+      <line x1="450" y1="282" x2="450" y2="314" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#cs-amb)"/>
+      <text x="536" y="303" fill="#fde68a" font-size="10">发起协商请求 (condReq, cacheResp)</text>
+
+      <!-- Server response fork -->
+      <rect x="330" y="316" width="240" height="36" rx="7" fill="#1e293b" stroke="#38bdf8" stroke-width="1.3"/>
+      <text x="450" y="339" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="700">4. 服务端返回状态码判定</text>
+
+      <!-- 304 Left -->
+      <line x1="330" y1="334" x2="220" y2="334" stroke="#34d399" stroke-width="1.6"/>
+      <line x1="220" y1="334" x2="220" y2="366" stroke="#34d399" stroke-width="1.6" marker-end="url(#cs-em)"/>
+      <rect x="44" y="368" width="352" height="60" rx="8" fill="#064e3b" stroke="#34d399" stroke-width="1.4"/>
+      <text x="220" y="390" text-anchor="middle" fill="#a7f3d0" font-size="11.5" font-weight="700">304 Not Modified（协商命中）</text>
+      <text x="220" y="408" text-anchor="middle" fill="#d1fae5" font-size="10">combine(cacheHdr, netHdr) + 复用本地 .1 Body</text>
+      <text x="220" y="422" text-anchor="middle" fill="#6ee7b7" font-size="9.5">调用 cache.update() 仅刷新 .0 元数据文件</text>
+
+      <!-- 200 Right -->
+      <line x1="570" y1="334" x2="680" y2="334" stroke="#38bdf8" stroke-width="1.6"/>
+      <line x1="680" y1="334" x2="680" y2="366" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#cs-sky)"/>
+      <rect x="504" y="368" width="386" height="60" rx="8" fill="#172554" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="697" y="390" text-anchor="middle" fill="#e0f2fe" font-size="11.5" font-weight="700">200 OK（资源已变更，全量回源）</text>
+      <text x="697" y="408" text-anchor="middle" fill="#bfdbfe" font-size="10">关闭旧 cacheResponse，流式返回新响应体</text>
+      <text x="697" y="422" text-anchor="middle" fill="#7dd3fc" font-size="9.5">cacheWritingResponse 边读边旁路写入 DiskLruCache</text>
+    </svg>
+    <div class="diagram-caption">图 7-1：OkHttp CacheStrategy.Factory.compute() 与 CacheInterceptor 完整状态机与 304 合并流程</div>
+  </div>
+
+  <h3 id="sec-7-2-source"><code>CacheInterceptor.intercept()</code> 旁路 Tee 流写入源码精析</h3>
+  <p>当你下载一个 10MB 的可缓存文件时，OkHttp 绝不会把 10MB 全塞进内存再落盘，而是通过 <code>cacheWritingResponse(cacheRequest, response)</code> 构建一个<strong>双路分流 Source（Tee Source）</strong>：业务线程每从 Socket 读出 8KB，<code>CacheInterceptor</code> 就利用 Okio <code>Buffer.copyTo()</code> 顺手把这 8KB 写进 <code>DiskLruCache</code> 临时文件，读到 EOF 时原子 <code>commit()</code>；如果业务中途放弃读流直接 <code>close()</code>，则自动 <code>abort()</code> 清理半成品！</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> okhttp3/internal/cache/CacheInterceptor.kt (4.12.x 核心逻辑精简)</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">val cacheCandidate = cache?.get(chain.request())
+val strategy = CacheStrategy.Factory(System.currentTimeMillis(), chain.request(), cacheCandidate).compute()
+val networkRequest = strategy.networkRequest
+val cacheResponse = strategy.cacheResponse
+
+// 分支 ①：禁止走网（only-if-cached）且本地无可用缓存 → OkHttp 本地合成 504
+if (networkRequest == null &amp;&amp; cacheResponse == null) {
+  return Response.Builder()
+    .request(chain.request()).protocol(Protocol.HTTP_1_1)
+    .code(504).message("Unsatisfiable Request (only-if-cached)")
+    .body(EMPTY_RESPONSE).build()
+}
+
+// 分支 ②：强缓存新鲜命中 → 直接短路返回，绝不调用 chain.proceed()！
+if (networkRequest == null) {
+  return cacheResponse!!.newBuilder()
+    .cacheResponse(stripBody(cacheResponse)).build()
+}
+
+// 分支 ③：需要访问网络（全量回源 或 带 If-None-Match 的条件请求）
+val networkResponse = chain.proceed(networkRequest)
+
+if (cacheResponse != null) {
+  if (networkResponse.code == 304) { // HTTP_NOT_MODIFIED 协商命中
+    val response = cacheResponse.newBuilder()
+      .headers(combine(cacheResponse.headers, networkResponse.headers))
+      .sentRequestAtMillis(networkResponse.sentRequestAtMillis)
+      .receivedResponseAtMillis(networkResponse.receivedResponseAtMillis)
+      .cacheResponse(stripBody(cacheResponse))
+      .networkResponse(stripBody(networkResponse))
+      .build()
+    networkResponse.body!!.close() // 立刻释放底层网络连接回连接池
+    cache!!.update(cacheResponse, response) // 仅原子刷新 .0 元数据，.1 大文件零拷贝不动！
+    return response
+  } else {
+    cacheResponse.body?.closeQuietly() // 服务端资源已变更，关闭旧磁盘文件句柄
+  }
+}
+
+// 写入新缓存：对 GET 且可缓存响应包装 Tee 流，边读给业务边落盘
+if (cache != null &amp;&amp; response.promisesBody() &amp;&amp; CacheStrategy.isCacheable(response, networkRequest)) {
+  val cacheRequest = cache.put(response)
+  return cacheWritingResponse(cacheRequest, response)
+}</code></pre>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-7-3">
+  <h2>7.3 <code>DiskLruCache</code> 双文件结构与弱网离线强制缓存实战</h2>
+
+  <h3 id="sec-7-3-disklru"><code>DiskLruCache</code> <code>.0</code> / <code>.1</code> 双文件与 <code>journal</code> 事务防损坏</h3>
+  <p>OkHttp 磁盘缓存目录下由一个 <code>journal</code> 操作日志文件和若干以 <strong>URL 的 MD5 十六进制哈希</strong> 命名的双文件对组成：</p>
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-text">text</span> /data/data/com.example.app/cache/http_disk_cache/ 目录解剖</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="text">http_disk_cache/
+├── journal                              # Append-Only 事务日志（DIRTY / CLEAN / READ / REMOVE）
+├── 8a4f9c2e1b7d...e012.0                # ENTRY_METADATA (.0)：URL、方法、Vary 头、状态行、全部响应头、TLS 握手证书链
+└── 8a4f9c2e1b7d...e012.1                # ENTRY_BODY (.1)：原始响应体字节流（保留 Gzip 压缩态，大幅省闪存！）</code></pre>
+  </div>
+  <ul>
+    <li><strong>拆成 <code>.0</code> 与 <code>.1</code> 的两大架构红利</strong>：① 304 协商命中时 <code>cache.update()</code> 只需重写几百字节的 <code>.0</code> 元数据，彻底避免重新拷贝几 MB 的 <code>.1</code> 响应体；② <code>.1</code> 中直接存放 <code>BridgeInterceptor</code> 解压前的原始 Gzip 压缩字节，不仅磁盘占用减少 70%，写盘 IO 也成倍提速。</li>
+    <li><strong><code>journal</code> 崩溃一致性</strong>：开始写入时先追加 <code>DIRTY &lt;md5&gt;</code>，写完双文件并 <code>fsync</code> 后才追加 <code>CLEAN &lt;md5&gt; &lt;len0&gt; &lt;len1&gt;</code>。若写到一半进程被系统强杀，下次重启解析 <code>journal</code> 发现孤立的 <code>DIRTY</code> 记录，会自动删除残留脏文件，绝不返回截断的半成品数据。当日志冗余行数达到 <code>2000</code> 且不小于条目数时，后台 <code>TaskRunner</code> 会原子压缩重建 <code>journal.tmp → journal</code>。</li>
+  </ul>
+
+  <h3 id="sec-7-3-offline">生产实战：离线弱网 <code>max-stale</code> 强制兜底与无头服务端改写</h3>
+  <p>很多后端网关默认返回 <code>Cache-Control: no-store</code> 或压根不返回 <code>Cache-Control</code>，导致客户端配了 <code>Cache</code> 却完全不生效。利用 <strong>应用拦截器（离线读缓存）+ 网络拦截器（按需改写服务端响应头）</strong> 的组合，可为只读资讯/配置接口无侵入实现弱网秒开：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-title"><span class="lang-pill lang-kotlin">kotlin</span> 离线强制缓存 + 弱网 max-stale 双拦截器标准模板</span>
+      <button class="copy-btn" type="button">复制</button>
+    </div>
+    <pre><code data-lang="kotlin">/** 1. 应用拦截器：断网时对允许离线读的 GET 请求自动附加 only-if-cached + max-stale=7d */
+class OfflineCacheInterceptor(private val isNetworkAvailable: () -&gt; Boolean) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        var request = chain.request()
+        if (request.method == "GET" &amp;&amp; !isNetworkAvailable()) {
+            val forceCache = CacheControl.Builder()
+                .onlyIfCached()
+                .maxStale(7, TimeUnit.DAYS) // ⚠️ 必须配合 maxStale，否则过期缓存也会返回 504！
+                .build()
+            request = request.newBuilder()
+                .cacheControl(forceCache)
+                .build()
+        }
+        return chain.proceed(request)
+    }
+}
+
+/** 2. 网络拦截器：对带自定义标记头（如 X-Local-Cache-Seconds: 60）的只读 GET 响应覆写 Cache-Control */
+class RewriteCacheControlNetworkInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val response = chain.proceed(request)
+        val ttlSec = request.header("X-Local-Cache-Seconds")?.toIntOrNull()
+        return if (request.method == "GET" &amp;&amp; response.isSuccessful &amp;&amp; ttlSec != null) {
+            response.newBuilder()
+                .removeHeader("Pragma")
+                .removeHeader("Cache-Control")
+                .header("Cache-Control", "public, max-age=$ttlSec")
+                .build()
+        } else {
+            response
+        }
+    }
+}</code></pre>
+  </div>
+</section>
+
+<section class="doc-section" id="sec-7-4">
+  <h2>7.4 交互式实验室：HTTP <code>CacheStrategy</code> 决策模拟器</h2>
+  <p>自由组合本地缓存状态、请求端 <code>Cache-Control</code>、服务端 <code>no-cache</code>、<code>ETag / Last-Modified</code> 校验器、<code>max-age</code> 与缓存已存年龄 <code>age</code>，实时观察 OkHttp <code>CacheStrategy.Factory.compute()</code> 返回的精确决策元组与源码分支轨迹：</p>
+
+  <div class="widget-box" id="ok-cache-sim">
+    <div class="widget-header">
+      <span class="widget-title">🧪 OkHttp RFC 7234 CacheStrategy 状态机推演器</span>
+      <span class="topic-chip">源码逻辑等价实现</span>
+    </div>
+    <div class="widget-grid">
+      <div class="form-group">
+        <label for="cs-has-cache"><span>本地 DiskLruCache 状态</span></label>
+        <select id="cs-has-cache">
+          <option value="yes" selected>已存在同 URL 的 GET 缓存</option>
+          <option value="no">本地无缓存 (Cache Miss)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="cs-req-cc"><span>请求端 Cache-Control 指令</span></label>
+        <select id="cs-req-cc">
+          <option value="default" selected>默认（无特殊请求指令）</option>
+          <option value="no-cache">no-cache（强制回源校验 / FORCE_NETWORK）</option>
+          <option value="no-store">no-store（彻底绕过缓存）</option>
+          <option value="only-if-cached">only-if-cached（断网仅用本地缓存）</option>
+          <option value="max-stale-3600">max-stale=3600（容忍过期 1 小时）</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="cs-resp-nocache"><span>缓存响应头是否含 no-cache</span></label>
+        <select id="cs-resp-nocache">
+          <option value="no" selected>否（允许按 max-age 强缓存）</option>
+          <option value="yes">是（Cache-Control: no-cache，每次必校验）</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="cs-validator"><span>缓存响应携带的校验器</span></label>
+        <select id="cs-validator">
+          <option value="etag" selected>含 ETag: "v2-9f8a"（优先）</option>
+          <option value="lastmod">仅含 Last-Modified</option>
+          <option value="none">无 ETag 且无 Last-Modified</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="cs-resp-maxage"><span>响应 max-age 新鲜期</span><span id="val-cs-maxage">120 s</span></label>
+        <input id="cs-resp-maxage" type="range" min="0" max="600" step="30" value="120" />
+      </div>
+      <div class="form-group">
+        <label for="cs-cache-age"><span>本地缓存已存放时长 (age)</span><span id="val-cs-age">60 s</span></label>
+        <input id="cs-cache-age" type="range" min="0" max="900" step="15" value="60" />
+      </div>
+    </div>
+
+    <div class="sim-results">
+      <div class="sim-metric">
+        <div class="sim-metric-label">策略 verdict 结论</div>
+        <div class="sim-metric-val" id="cs-out-verdict" style="font-size:1.05rem;">200 OK (强缓存短路)</div>
+        <div class="sim-metric-sub" id="cs-out-cost">0 字节网络请求 · 耗时 ~1ms</div>
+      </div>
+      <div class="sim-metric">
+        <div class="sim-metric-label">strategy.networkRequest</div>
+        <div class="sim-metric-val" id="cs-out-netreq" style="font-size:1.02rem;">null</div>
+        <div class="sim-metric-sub">是否放行至 ConnectInterceptor</div>
+      </div>
+      <div class="sim-metric">
+        <div class="sim-metric-label">strategy.cacheResponse</div>
+        <div class="sim-metric-val" id="cs-out-cacheresp" style="font-size:1.02rem;">CachedResponse</div>
+        <div class="sim-metric-sub">是否参与返回或 304 合并</div>
+      </div>
+      <div class="sim-metric">
+        <div class="sim-metric-label">自动附加条件请求头</div>
+        <div class="sim-metric-val" id="cs-out-headers" style="font-size:0.95rem;">无</div>
+        <div class="sim-metric-sub">由 computeCandidate() 注入</div>
+      </div>
+    </div>
+
+    <div class="sim-bar-wrap">
+      <div style="font-size:0.82rem;font-weight:700;color:var(--text-primary);margin-bottom:6px;">CacheStrategy.Factory.compute() 源码分支执行轨迹</div>
+      <div id="cs-out-trace" style="font-size:0.84rem;color:var(--text-secondary);line-height:1.65;">
+        推演中...
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="callout tip">
+  <div class="callout-title">✅ 本章核心速记 / 实践检查清单</div>
+  <ul>
+    <li><strong>协议边界</strong>：内置 <code>Cache</code> 仅缓存 <code>GET</code> 请求，且对 <code>POST/PUT/DELETE</code> 自动失效同 URL 旧缓存；多进程 App 必须按进程名隔离缓存目录防止损坏 <code>journal</code>。</li>
+    <li><strong>头指令辨析</strong>：<code>no-store</code> 彻底不存；<code>no-cache</code> 允许存盘但每次走 ETag/304 协商；离线 <code>only-if-cached</code> 务必配合 <code>max-stale</code>，否则过期后也会直接返回 504。</li>
+    <li><strong>双文件与 Tee 流</strong>：<code>.0</code> 存元数据（304 原地极速刷新），<code>.1</code> 存压缩态 Body；200 新响应经 Tee 流边读给业务边落盘，避免大文件 OOM。</li>
+    <li><strong>业务选型</strong>：需要离线缓存 POST 查询或复杂结构化离线数据时，优先使用 Room/DataStore 业务层缓存，切勿魔改 OkHttp 源码。</li>
+  </ul>
+</div>
+
+
+        <nav class="page-pager" aria-label="章节翻页">
+  <a class="pager-card" href="./06-http2-multiplexing.html"><span class="pager-label">← 上一章</span><span class="pager-title">第 6 章：HTTP/1.1 Keep-Alive 与 HTTP/2 帧分片多路复用引擎</span></a>
+  <a class="pager-card next" href="./08-okio-zerocopy-timeout.html"><span class="pager-label">下一章 →</span><span class="pager-title">第 8 章：Okio 8KB Segment 零拷贝引擎与 AsyncTimeout 看门狗源码</span></a>
+</nav>
+
+        <footer class="manual-footer">
+          <p><strong>OkHttp 4.x 权威指南：源码架构、协议内核与性能调优</strong> · <a href="../index.html" style="color:var(--accent);text-decoration:none;font-weight:700;">返回电子书封面与总目录</a></p>
+          <p>按 <code>⌘K</code> / <code>Ctrl+K</code> 可跨全书 10 章实时检索源码类名、架构图与踩坑点。</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-label="全书搜索">
+    <div class="search-dialog">
+      <div class="search-input-wrap">
+        <span>🔍</span>
+        <input id="search-input" type="text" data-hint="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." placeholder="跨全书 10 章搜索 RealCall、Dispatcher、ExchangeFinder、RealConnectionPool、Http2Connection、CacheStrategy、SegmentPool、AsyncTimeout、TokenAuthenticator..." autocomplete="off" />
+        <button id="search-close" class="icon-btn" type="button" style="height:28px;padding:0 10px;font-size:0.78rem;">ESC</button>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <button id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部">↑</button>
+
+  <script src="../assets/search-index.js"></script>
+  <script src="../assets/app.js"></script>
+  <script src="../assets/extra.js"></script>
+</body>
+</html>
